@@ -12,7 +12,9 @@ mod state;
 mod stream;
 
 pub use approval::ApprovalResolverError;
-pub use control::{SessionControl, SessionControlError, SessionInputReceipt, SessionOperation};
+pub use control::{
+    InputMode, SessionControl, SessionControlError, SessionInputReceipt, SessionOperation,
+};
 pub use manager::{
     OpenSessionError, SessionCreateError, SessionDeleteError, SessionHistory, SessionHistoryError,
     SessionId, SessionPersistence,
@@ -21,5 +23,5 @@ pub(crate) use manager::{SessionManager, SessionManagerInitError};
 pub use stream::{
     ContextProviderError, InputRequestId, InputRequestKind, IterationEvent, SessionCloseReason,
     SessionError, SessionEvent, SessionEventError, SessionInputError, SessionStream,
-    SessionTurnError, TurnEvent, TurnEventError, TurnId, TurnOrigin,
+    SessionTurnError, ToolResultEvent, TurnEvent, TurnEventError, TurnId, TurnOrigin,
 };

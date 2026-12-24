@@ -586,7 +586,7 @@ fn execute_tool(handle: &ToolSetHandle<'_>, call: &ToolInvocation) -> Result<Too
     poll_ready(async move {
         join.next()
             .await
-            .map(|(_, output)| output)
+            .map(|item| item.output)
             .ok_or_else(|| anyhow!("join stream ended without a result"))
     })?
 }

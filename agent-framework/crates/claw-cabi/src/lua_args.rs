@@ -24,6 +24,7 @@ pub(crate) struct ExecArgs {
     pub path: Option<String>,
     pub args: Option<Box<RawValue>>,
     pub timeout_ms: Option<u32>,
+    pub yield_time_ms: Option<u32>,
 }
 
 #[derive(Deserialize)]

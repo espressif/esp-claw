@@ -68,8 +68,8 @@ TEST_CASE("console mailbox bounds tracked Sessions, copies and queued events", "
     TEST_ASSERT_EQUAL(ESP_OK, agent_host_mailbox_wait_closed(mailbox, 1, 0));
 
     TEST_ASSERT_EQUAL(ESP_OK, agent_host_mailbox_prepare_open(mailbox, 1));
-    raw.kind = CLAW_AGENT_EVENT_KIND_TOOL_CALL;
-    raw.data.tool_call.name = "tool";
+    raw.kind = CLAW_AGENT_EVENT_KIND_TOOL_RESULT;
+    raw.data.tool_result.call.name = "tool";
     for (unsigned i = 0; i < MAILBOX_MAX_EVENTS; ++i) {
         TEST_ASSERT_TRUE(agent_host_mailbox_observe(mailbox, &view, &error));
         TEST_ASSERT_EQUAL(ESP_OK, error);

@@ -13,6 +13,14 @@ menu "App Config"
         help
             Emit bounded diagnostic markers without tool arguments or results.
 
+    config APP_LUA_EXEC_YIELD_MS
+        int "Default lua_exec foreground wait before yielding a running job ID (ms)"
+        range 0 3600000
+        default 10000
+        help
+            Zero waits for completion unless the caller passes yield_time_ms.
+            Active operation approvals suppress yielding until resolved.
+
     config APP_SYSTEM_UI_ENABLE
         bool "LVGL system UI runtime"
         depends on ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT

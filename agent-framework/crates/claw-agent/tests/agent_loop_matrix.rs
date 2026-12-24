@@ -81,7 +81,7 @@ fn session_events_close_each_content_stream_explicitly() {
             ))),
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolStarted(started))),
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolResult(
-                StreamPart::Delta((call, _)),
+                StreamPart::Delta(event),
             ))),
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolResult(
                 StreamPart::End,
@@ -103,12 +103,13 @@ fn session_events_close_each_content_stream_explicitly() {
                 StreamPart::End,
             ))),
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::Ended)),
-        ] if reasoning == "thinking" && started == call
-            && call == &ToolCall {
+        ] if reasoning == "thinking" && started == &event.call
+            && event.call == ToolCall {
                 id: "call_matrix_1".to_string(),
                 name: "matrix_echo".to_string(),
                 arguments_json: arguments.to_string(),
             }
+            && !event.background
             && output == "finished"
     ));
 }
@@ -1243,8 +1244,8 @@ fn tools_events(events: &[SessionEvent]) -> Vec<String> {
         .iter()
         .filter_map(|event| match event {
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolResult(
-                StreamPart::Delta((call, _)),
-            ))) => Some(call.name.clone()),
+                StreamPart::Delta(event),
+            ))) => Some(event.call.name.clone()),
             _ => None,
         })
         .collect()

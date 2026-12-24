@@ -27,7 +27,7 @@ use claw_agent::{
     stream::StreamPart, AgentPersistenceConfig, AgentSystem, ApiPurpose, BackendKind,
     ClawApiConfig, InputRequestId, InputRequestKind, IterationEvent, Message, ProviderUsage,
     SessionControl, SessionError, SessionEvent, SessionId, SessionPersistence, SessionStream,
-    ToolCall, ToolOutput, TurnEvent, TurnOrigin,
+    TurnEvent, TurnOrigin,
 };
 use claw_interface::{DiskFs, RealHttp, StdThread, TokioExecutor, TokioTimer};
 use claw_log::{FlatTreeSubscriber, LevelFilter, LogOutput, TraceSink};
@@ -604,16 +604,22 @@ impl ContentRenderer {
 
     fn tool_result(
         &mut self,
-        part: StreamPart<(ToolCall, ToolOutput)>,
+        part: StreamPart<claw_agent::ToolResultEvent>,
         editor: &mut ChatLineEditor,
     ) -> Result<()> {
         self.finish(editor)?;
-        if let StreamPart::Delta((call, output)) = part {
-            let status = if output.ok { "ok" } else { "failed" };
+        if let StreamPart::Delta(event) = part {
+            let status = if event.background {
+                "running in background"
+            } else if event.output.ok {
+                "ok"
+            } else {
+                "failed"
+            };
             self.event(
                 editor,
                 "tool",
-                &format!("{}: {status}", call.name),
+                &format!("{}: {status}", event.call.name),
                 EventStyle::Tools,
             )?;
         }
@@ -1257,6 +1263,7 @@ mod tests {
     use tempdir::TempDir;
 
     use super::*;
+    use claw_agent::ToolCall;
 
     fn test_system(root: &TempDir) -> ChatSystem {
         let persistence = AgentPersistenceConfig {

@@ -47,6 +47,7 @@ AgentSystem::new / with_tool_groups
 | --- | --- |
 | `append(Message)` | 排队一个新的用户 Turn |
 | `respond(InputRequestId, Message)` | 恢复当前等待输入的 Turn |
+| `try_input(Message, InputMode)` | 非阻塞入队，按 `Append` / `Interrupt` / `Respond(id)` 分发并返回接受回执 |
 | `interrupt()` | 协作式终止当前前台 Turn |
 | `cancel()` | 取消 Session 前台与后台工作 |
 | `close()` | 关闭当前 Session connection |
@@ -72,7 +73,7 @@ SessionEvent
 └── Closed
 ```
 
-Iteration 内的 reasoning、output 和 Tool result 使用 `StreamPart::Delta` 与 `StreamPart::End`。调用方应按事件边界渲染，不要依赖字符串为空或下一个 event 猜测结束。
+Iteration 内的 reasoning、output 和 Tool result 使用 `StreamPart::Delta` 与 `StreamPart::End`。`IterationEvent::ToolResult(StreamPart::Delta(event))` 携带 `ToolResultEvent { call, output, background }`，`background == true` 表示任务已受理并在后台继续执行。调用方应按事件边界渲染，不要依赖字符串为空或下一个 event 猜测结束。
 
 推荐消费规则：
 
@@ -124,7 +125,8 @@ impl SyncToolHandler for ReadSensor {
 
 - Handler 是 `Send + Sync` 的已注册实现。
 - `ToolRegistry` 管全局启停，`ToolSet` 管单 Agent 可见性。
-- `ToolRunner::run` 返回 join handle 和可选 detached handle。
+- `ToolRunner::run` 返回 `ToolJoinHandle`（产出 `JoinedOutput { invocation, output, background }`）和可选 `ToolDetachHandle`。
+- 支持后台执行的工具实现 `DetachedToolHandler`，可在运行时通过 `DetachedTool::completed(output)` 同步完成，或通过 `DetachedTool::new(accepted, completion)` 返回受理回执并移交后台完成 future。
 - `concurrent()` 只声明同类调用能否并行，不免除 handler 内部同步责任。
 - Tool 不应持有跨 await 的 registry/session lock。
 

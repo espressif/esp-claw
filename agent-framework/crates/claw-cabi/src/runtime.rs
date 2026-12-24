@@ -13,7 +13,7 @@ use std::task::Waker;
 use std::time::{Duration, Instant};
 
 use claw_agent::{
-    stream::StreamPart, AgentError, AgentPersistenceConfig, AgentSystem, ApiPurpose,
+    stream::StreamPart, AgentError, AgentPersistenceConfig, AgentSystem, ApiPurpose, InputMode,
     InputRequestId, InputRequestKind, IterationEvent, Message, OpenSessionError, SessionControl,
     SessionControlError, SessionDeleteError, SessionError, SessionEvent, SessionId,
     SessionInputReceipt, SessionPersistence, SessionStream, TurnEvent, TurnOrigin,
@@ -39,10 +39,11 @@ use crate::abi::{
     CLAW_AGENT_EVENT_KIND_INTERRUPTED, CLAW_AGENT_EVENT_KIND_ITERATION_ENDED,
     CLAW_AGENT_EVENT_KIND_ITERATION_STARTED, CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA,
     CLAW_AGENT_EVENT_KIND_OUTPUT_END, CLAW_AGENT_EVENT_KIND_REASONING_DELTA,
-    CLAW_AGENT_EVENT_KIND_REASONING_END, CLAW_AGENT_EVENT_KIND_TOOL_CALL,
-    CLAW_AGENT_EVENT_KIND_TOOL_CALLS_END, CLAW_AGENT_EVENT_KIND_TOOL_STARTED,
-    CLAW_AGENT_EVENT_KIND_TURN_ENDED, CLAW_AGENT_EVENT_KIND_TURN_STARTED,
-    CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL,
+    CLAW_AGENT_EVENT_KIND_REASONING_END, CLAW_AGENT_EVENT_KIND_TOOL_CALLS_END,
+    CLAW_AGENT_EVENT_KIND_TOOL_RESULT, CLAW_AGENT_EVENT_KIND_TOOL_STARTED,
+    CLAW_AGENT_EVENT_KIND_TURN_ENDED, CLAW_AGENT_EVENT_KIND_TURN_STARTED, CLAW_AGENT_INPUT_APPEND,
+    CLAW_AGENT_INPUT_INTERRUPT, CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL,
+    CLAW_AGENT_INPUT_RESPOND, CLAW_AGENT_SESSION_PERSISTENCE_EPHEMERAL,
     CLAW_AGENT_SESSION_PERSISTENCE_PERSISTENT, CLAW_AGENT_TURN_ORIGIN_TOOL_CALL,
     CLAW_AGENT_TURN_ORIGIN_USER, ESP_ERR_INVALID_ARG, ESP_ERR_INVALID_SIZE, ESP_ERR_INVALID_STATE,
     ESP_ERR_NOT_FINISHED, ESP_ERR_NOT_FOUND, ESP_ERR_NO_MEM, ESP_ERR_TIMEOUT, ESP_FAIL, ESP_OK,
@@ -113,9 +114,8 @@ impl Drop for AgentLease {
     }
 }
 
-// Preview bounds and the detached-acceptance protocol emitted by claw-tool.
+// Preview bounds for tool result summaries emitted to native observers.
 const TOOL_RESULT_PREVIEW_BYTES: usize = 192;
-const DETACHED_ACCEPTED_PREFIX: &str = "[detached:accepted]\n";
 
 /// One open session connection. The stream is drained incrementally — one
 /// [`SessionEvent`] per `receive` — while commands use the cloneable control half.
@@ -196,11 +196,12 @@ pub unsafe extern "C" fn claw_agent_session_submit(session_id: u32, text: *const
 }
 
 #[no_mangle]
-/// Enqueue an atomic interrupt/append, or a response when request_id is nonzero.
+/// Enqueue an append, interrupt-then-append, or response according to `mode`.
 /// # Safety
 /// text is a valid UTF-8 C string and out_operation is writable for one u64.
 pub unsafe extern "C" fn claw_agent_session_input_begin(
     session_id: u32,
+    mode: c_int,
     request_id: u32,
     text: *const c_char,
     out_operation: *mut u64,
@@ -208,6 +209,14 @@ pub unsafe extern "C" fn claw_agent_session_input_begin(
     ffi_result(|| {
         let out = unsafe { out_operation.as_mut() }.ok_or(CabiError::InvalidArgument)?;
         *out = 0;
+        let input_mode = match (mode, request_id) {
+            (CLAW_AGENT_INPUT_APPEND, 0) => InputMode::Append,
+            (CLAW_AGENT_INPUT_INTERRUPT, 0) => InputMode::Interrupt,
+            (CLAW_AGENT_INPUT_RESPOND, id) if id != 0 => {
+                InputMode::Respond(InputRequestId::new(id))
+            }
+            _ => return Err(CabiError::InvalidArgument),
+        };
         if session_id == 0 || text.is_null() {
             return Err(CabiError::InvalidArgument);
         }
@@ -241,10 +250,7 @@ pub unsafe extern "C" fn claw_agent_session_input_begin(
             .map_err(|_| CabiError::InputCapacity)?;
         let receipt = session
             .control
-            .try_input(
-                Message::text(text),
-                (request_id != 0).then(|| InputRequestId::new(request_id)),
-            )
+            .try_input(Message::text(text), input_mode)
             .map_err(session_control_error)?;
         inputs.bytes = inputs.bytes.saturating_add(text.len());
         inputs
@@ -439,7 +445,13 @@ fn init(config: *const ClawAgentConfig) -> Result<(), CabiError> {
     // Agent construction registers the fixed Lua tool group and can
     // checkpoint deep serde/filesystem state. Keep it off ESP-IDF's small
     // caller task stack, but complete it as part of `init`, not `start`.
-    let agent = bootstrap_agent(api, persistence, lua_host, data_root)?;
+    let agent = bootstrap_agent(
+        api,
+        persistence,
+        lua_host,
+        data_root,
+        config.lua_exec_yield_ms,
+    )?;
     let runtime = Box::new(RuntimeController {
         agent: Arc::new(agent),
         started: false,
@@ -538,6 +550,7 @@ fn bootstrap_agent(
     persistence: AgentPersistenceConfig,
     lua_host: LuaHost,
     data_root: Option<String>,
+    lua_exec_yield_ms: u32,
 ) -> Result<DeviceAgent, CabiError> {
     let slot = Arc::new((Mutex::new(None), Condvar::new()));
     let result_tx = BootstrapSender {
@@ -550,7 +563,13 @@ fn bootstrap_agent(
         Priority::Normal,
         CoreAffinity::Any,
         move || {
-            let result = build_agent(api, persistence, lua_host, data_root.as_deref());
+            let result = build_agent(
+                api,
+                persistence,
+                lua_host,
+                data_root.as_deref(),
+                lua_exec_yield_ms,
+            );
             result_tx.send(result);
         },
     )
@@ -572,8 +591,9 @@ fn build_agent(
     persistence: AgentPersistenceConfig,
     lua_host: LuaHost,
     data_root: Option<&str>,
+    lua_exec_yield_ms: u32,
 ) -> Result<DeviceAgent, CabiError> {
-    let tool_groups = [lua_tool_group(lua_host, data_root)];
+    let tool_groups = [lua_tool_group(lua_host, data_root, lua_exec_yield_ms)];
     let agent = DeviceAgent::with_tool_groups::<EspIdfThread, EspIdfExecutor>(
         EspIdfFs,
         persistence,
@@ -1136,14 +1156,14 @@ fn write_iteration_event(event: IterationEvent) -> Result<ClawAgentEvent, CabiEr
                 tool_call: tool_call_event(&call)?,
             },
         }),
-        IterationEvent::ToolResult(StreamPart::Delta((call, output))) => Ok(ClawAgentEvent {
-            kind: CLAW_AGENT_EVENT_KIND_TOOL_CALL,
+        IterationEvent::ToolResult(StreamPart::Delta(result)) => Ok(ClawAgentEvent {
+            kind: CLAW_AGENT_EVENT_KIND_TOOL_RESULT,
             data: ClawAgentEventData {
                 tool_result: ClawAgentToolResultEvent {
-                    call: tool_call_event(&call)?,
-                    ok: output.ok,
-                    background: output.content.starts_with(DETACHED_ACCEPTED_PREFIX),
-                    summary: tool_result_preview(&output.content)?,
+                    call: tool_call_event(&result.call)?,
+                    ok: result.output.ok,
+                    background: result.background,
+                    summary: tool_result_preview(&result.output.content)?,
                 },
             },
         }),
@@ -1240,14 +1260,18 @@ fn free_event(event: *mut ClawAgentEvent) {
         CLAW_AGENT_EVENT_KIND_REASONING_DELTA | CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA => {
             free_cstring(unsafe { event.data.text_delta.text });
         }
-        CLAW_AGENT_EVENT_KIND_TOOL_CALL | CLAW_AGENT_EVENT_KIND_TOOL_STARTED => {
+        CLAW_AGENT_EVENT_KIND_TOOL_STARTED => {
             let call = unsafe { event.data.tool_call };
-            if event.kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL {
-                free_cstring(unsafe { event.data.tool_result.summary });
-            }
             free_cstring(call.id);
             free_cstring(call.name);
             free_cstring(call.arguments_json);
+        }
+        CLAW_AGENT_EVENT_KIND_TOOL_RESULT => {
+            let result = unsafe { event.data.tool_result };
+            free_cstring(result.call.id);
+            free_cstring(result.call.name);
+            free_cstring(result.call.arguments_json);
+            free_cstring(result.summary);
         }
         CLAW_AGENT_EVENT_KIND_ERROR => {
             free_cstring(unsafe { event.data.error.message });

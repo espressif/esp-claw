@@ -367,8 +367,8 @@ fn tools_events(events: &[SessionEvent]) -> Vec<String> {
         .iter()
         .filter_map(|event| match event {
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolResult(
-                StreamPart::Delta((call, _)),
-            ))) => Some(call.name.clone()),
+                StreamPart::Delta(event),
+            ))) => Some(event.call.name.clone()),
             _ => None,
         })
         .collect()

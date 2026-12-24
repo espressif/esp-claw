@@ -704,13 +704,13 @@ where
                         }
                         IterationLoopEvent::Iteration(IterationEvent::ToolResult(part)) => {
                             match part {
-                                StreamPart::Delta((call, output)) => {
+                                StreamPart::Delta(event) => {
                                     if tool_results_ended {
                                         result = Some(Err(AgentError::StateInvariant));
                                         break;
                                     }
-                                    match consumer.turn.tool(&call.id, !output.ok) {
-                                        Ok(mut tool) => tool.append(&output.content),
+                                    match consumer.turn.tool(&event.call.id, !event.output.ok) {
+                                        Ok(mut tool) => tool.append(&event.output.content),
                                         Err(error) => {
                                             result = Some(Err(AgentError::from(error)));
                                             break;
@@ -719,12 +719,9 @@ where
                                     self.agent
                                         .state
                                         .get_mut()
-                                        .remove_inflight_toolcall(&call.id);
+                                        .remove_inflight_toolcall(&event.call.id);
                                     yield Ok(BaseAgentEvent::Iteration(StreamPart::Delta(
-                                        AgentIterationEvent::ToolResult(StreamPart::Delta((
-                                            call,
-                                            output,
-                                        ))),
+                                        AgentIterationEvent::ToolResult(StreamPart::Delta(event)),
                                     )));
                                 }
                                 StreamPart::End => {

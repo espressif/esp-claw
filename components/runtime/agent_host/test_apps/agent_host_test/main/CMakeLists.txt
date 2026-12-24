@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "agent_host_test.c" "test_admission.c" "test_console.c" "test_streams.c"
-    PRIV_REQUIRES agent_host claw_agent_double claw_test_runner console esp_timer freertos unity
+    PRIV_REQUIRES agent_host claw_agent_double claw_test_runner cjson console esp_timer freertos unity
     WHOLE_ARCHIVE
 )
 

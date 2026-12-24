@@ -48,6 +48,7 @@ claw_agent_config_t config = {
     .lua_runtime = lua_runtime,
     .resolve_tool_route = resolve_tool_route,
     .tool_route_ctx = agent_service,
+    .lua_exec_yield_ms = CONFIG_APP_LUA_EXEC_YIELD_MS,
 };
 
 ESP_ERROR_CHECK(claw_agent_init(&config));
@@ -72,7 +73,9 @@ ESP_ERROR_CHECK(claw_agent_start());
 
 `lua_runtime`、`resolve_tool_route` 和 `tool_route_ctx` 必填。服务句柄由应用持有，必须活到 Agent 释放且所有路由/完成回调结束之后。先停止 Agent，再停止 Lua runtime 并排空任务回调，最后释放这些服务。
 
-路由 resolver 接收宿主分配的 session/turn，不能从模型参数推导身份。接入必须非阻塞，锁忙返回 `ESP_ERR_NOT_FINISHED` 让 Rust 异步重试，整个解析共享 2 秒期限。返回 `ESP_OK` 时接管 callback 的一次调用义务，允许同步调用；其他返回值不能调用 callback。route 只在 callback 期间借用，Rust 会复制。原生 Agent service 最多保留 128 条近期路由、32 个待解析请求，等待新 turn 的最长窗口为 2 秒；未知、关闭或已淘汰的路由失败，不能套用最近一次 chat。
+路由 resolver 接收宿主分配的 session/turn，不能从模型参数推导身份。接入必须非阻塞，锁忙返回 `ESP_ERR_NOT_FINISHED` 让 Rust 异步重试，整个解析共享 2 秒期限。返回 `ESP_OK` 时接管 callback 的一次调用义务，允许同步调用；其他返回值不能调用 callback。route 只在 callback 期间借用，Rust 会复制。单 turn 同步调用方（如语音委托）可在 `claw_agent_tool_route_t.disable_tool_yield` 设为 `true`，强制 `lua_exec` 等待完成而不转后台。原生 Agent service 最多保留 128 条近期路由、32 个待解析请求，等待新 turn 的最长窗口为 2 秒；未知、关闭或已淘汰的路由失败，不能套用最近一次 chat。
+
+`claw_agent_config_t.lua_exec_yield_ms` 控制 `lua_exec` 的默认前台等待毫秒数；`0` 表示禁用自动转后台，等待完成。等待人工操作审批期间会自动抑制前台 yield，防止 turn 结束撤回审批。
 
 固件业务工具只有常驻的 `shell`、`lua_exec`、`lua_run`、`lua_jobs`。前台执行和后台完成均通过 Lua job 完成通知驱动 future；不使用通用 C capability 分发或固定大小输出拷贝。Rust 内部的 skill、subagent、conversation 工具继续由框架负责。
 
@@ -85,6 +88,9 @@ ESP_ERROR_CHECK(claw_agent_start());
 | `session_open` | 打开唯一 event stream |
 | `session_read_history` | 一次查询返回受字节预算限制的 JSON 页，使用 `claw_agent_history_free` 释放 |
 | `session_submit` | 将普通输入加入 FIFO |
+| `session_input_begin` | 非阻塞提交输入；通过 `claw_agent_input_mode_t` 指定 `APPEND`（不中断追加）、`INTERRUPT`（中断后追加）或 `RESPOND`（回答挂起请求） |
+| `session_input_poll` | 轮询 `session_input_begin` 返回的操作回执直到进入终态 |
+| `session_input_cancel` | 在 actor 接受前请求取消挂起的异步输入 |
 | `session_respond` | 回答当前 `INPUT_REQUESTED` |
 | `session_interrupt` | 协作式中断前台 Turn |
 | `session_cancel` | 取消前后台工作 |
@@ -153,7 +159,7 @@ TURN_STARTED
   ITERATION_STARTED
     REASONING_DELTA* / REASONING_END
     OUTPUT_DELTA* / OUTPUT_END
-    TOOL_CALL* / TOOL_CALLS_END
+    TOOL_STARTED* / TOOL_RESULT* / TOOL_CALLS_END
   ITERATION_ENDED
 TURN_ENDED
 ```
@@ -162,7 +168,7 @@ TURN_ENDED
 
 `TURN_STARTED.source_turn_id` 为后台完成的原始 turn，普通用户输入或没有来源时为 0。后台任务在其他 turn 执行期间完成会先排队，不能把其结果注入另一轮输入的上下文。
 
-`TOOL_CALL` 暴露完整 provider ID、name 和 arguments JSON，但当前 C event 不暴露 Tool result body。
+`CLAW_AGENT_EVENT_KIND_TOOL_RESULT` 携带 `data.tool_result`（含 `call` 完整 provider ID/name/arguments JSON、`ok`、`background` 状态标记以及最多 192 字节的 UTF-8 `summary` 预览）。`background == true` 表示任务已受理并在后台继续执行，尚未完成。
 
 `USAGE` 只在 `cache_profile` feature 下存在，未报告的 counter 使用 `UINT64_MAX`。
 

@@ -414,6 +414,7 @@ static esp_err_t start_agent(app_runtime_handle_t rt, const llm_settings_t *llm)
         .lua_runtime = rt->lua,
         .resolve_tool_route = resolve_tool_route,
         .tool_route_ctx = rt->core.agent,
+        .lua_exec_yield_ms = CONFIG_APP_LUA_EXEC_YIELD_MS,
     };
     ESP_LOGI(TAG, "Initializing AgentSystem backend=%s base_url=%s model=%s token=%s",
              llm->llm_backend_type[0] ? llm->llm_backend_type : "(unbound)",

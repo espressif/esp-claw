@@ -162,14 +162,16 @@ static void emit_event(int kind, const char *text)
     if (kind == CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA) {
         event.data.text_delta.text = (char *)text;
     }
-    if (kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL || kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED) {
+    if (kind == CLAW_AGENT_EVENT_KIND_TOOL_STARTED) {
         event.data.tool_call = (claw_agent_tool_call_event_t) {
             .id = "one", .name = "lua_exec", .arguments_json = "{}"
         };
-        if (kind == CLAW_AGENT_EVENT_KIND_TOOL_CALL) {
-            event.data.tool_result.ok = true;
-            event.data.tool_result.summary = "result preview";
-        }
+    } else if (kind == CLAW_AGENT_EVENT_KIND_TOOL_RESULT) {
+        event.data.tool_result = (claw_agent_tool_result_event_t) {
+            .call = {.id = "one", .name = "lua_exec", .arguments_json = "{}"},
+            .ok = true,
+            .summary = "result preview",
+        };
     }
     const agent_host_event_t view = {.kind = AGENT_HOST_STREAM, .session_id = 7, .turn_id = 2, .event = &event};
     TEST_ASSERT_EQUAL(0, s_callback(&view, s_callback_ctx));
@@ -227,7 +229,7 @@ TEST_CASE("http_server webim stream enforces UTF-8 batching, order, isolation, o
     emit_event(CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA, text);
     emit_event(CLAW_AGENT_EVENT_KIND_OUTPUT_END, NULL);
     emit_event(CLAW_AGENT_EVENT_KIND_TOOL_STARTED, NULL);
-    emit_event(CLAW_AGENT_EVENT_KIND_TOOL_CALL, NULL);
+    emit_event(CLAW_AGENT_EVENT_KIND_TOOL_RESULT, NULL);
     emit_event(CLAW_AGENT_EVENT_KIND_TURN_ENDED, NULL);
     tick(&s_context);
     tick(&s_context);

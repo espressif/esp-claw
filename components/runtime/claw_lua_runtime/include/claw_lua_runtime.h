@@ -249,6 +249,14 @@ esp_err_t claw_lua_runtime_stop(claw_lua_runtime_handle_t handle, uint32_t wait_
 esp_err_t claw_lua_runtime_delete(claw_lua_runtime_handle_t handle);
 
 /**
+ * @brief Return the runtime's default job timeout in milliseconds
+ *
+ * @param[in] handle  Lua runtime handle, or NULL
+ * @return Default timeout in milliseconds, or 0 when handle is NULL
+ */
+uint32_t claw_lua_runtime_default_timeout_ms(claw_lua_runtime_handle_t handle);
+
+/**
  * @brief Submit an asynchronous Lua job
  *
  * @param[in]  handle   Lua runtime handle

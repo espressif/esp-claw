@@ -18,7 +18,7 @@ use super::approval::{
     ApprovalCompletion, ApprovalDisplay, ApprovalFlow, ApprovalRespondError, LlmApprovalResolver,
     SharedApprovalResolver,
 };
-use super::control::{ControlOp, QueuedInput, SessionCommand, SessionControlError};
+use super::control::{ControlOp, InputMode, QueuedInput, SessionCommand, SessionControlError};
 use super::manager::{OpenSessionError, SessionDeleteError, SharedAgentManager};
 use super::orchestration::{
     AgentNotice, HostDispatchOutcome, HostInterruptOutcome, OrchestrationHost,
@@ -380,33 +380,27 @@ where
             SessionCommand::WithdrawOperation(key) => {
                 self.cancel_approvals(|_, current| current.is_some_and(|id| Arc::ptr_eq(id, &key)));
             }
-            SessionCommand::Append {
-                lease,
-                message,
-                ack,
-            } => self.append(lease, message, ack),
-            SessionCommand::Respond {
-                lease,
-                request,
-                message,
-                ack,
-            } => self.respond(lease, request, message, ack),
             SessionCommand::Input {
                 lease,
-                request,
+                mode,
                 message,
                 cancelled,
                 ack,
             } => {
                 if cancelled.load(Ordering::Acquire) {
                     let _ = ack.try_send(Err(SessionControlError::InputCancelled));
-                } else if let Some(request) = request {
-                    self.respond(lease, request, message, ack);
-                } else if self.accepts(lease) {
-                    self.apply_control(ControlOp::Interrupt);
-                    self.append(lease, message, ack);
                 } else {
-                    self.reject_closed(ack);
+                    match mode {
+                        InputMode::Respond(request) => self.respond(lease, request, message, ack),
+                        InputMode::Interrupt if self.accepts(lease) => {
+                            self.apply_control(ControlOp::Interrupt);
+                            self.append(lease, message, ack);
+                        }
+                        InputMode::Append if self.accepts(lease) => {
+                            self.append(lease, message, ack);
+                        }
+                        InputMode::Interrupt | InputMode::Append => self.reject_closed(ack),
+                    }
                 }
             }
             SessionCommand::Control { lease, op, ack } => self.control(lease, op, ack),

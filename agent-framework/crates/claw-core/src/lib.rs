@@ -40,10 +40,10 @@ pub use config::ApiPurpose;
 pub use message::Message;
 pub use runtime::{AgentRuntime, AgentRuntimeBuildError};
 pub use session::{
-    ApprovalResolverError, ContextProviderError, InputRequestId, InputRequestKind, IterationEvent,
-    OpenSessionError, SessionCloseReason, SessionControl, SessionControlError, SessionCreateError,
-    SessionDeleteError, SessionError, SessionEvent, SessionEventError, SessionHistory,
-    SessionHistoryError, SessionId, SessionInputError, SessionInputReceipt, SessionOperation,
-    SessionPersistence, SessionStream, SessionTurnError, TurnEvent, TurnEventError, TurnId,
-    TurnOrigin,
+    ApprovalResolverError, ContextProviderError, InputMode, InputRequestId, InputRequestKind,
+    IterationEvent, OpenSessionError, SessionCloseReason, SessionControl, SessionControlError,
+    SessionCreateError, SessionDeleteError, SessionError, SessionEvent, SessionEventError,
+    SessionHistory, SessionHistoryError, SessionId, SessionInputError, SessionInputReceipt,
+    SessionOperation, SessionPersistence, SessionStream, SessionTurnError, ToolResultEvent,
+    TurnEvent, TurnEventError, TurnId, TurnOrigin,
 };

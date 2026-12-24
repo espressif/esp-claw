@@ -6,7 +6,8 @@ use claw_api::{ChatRequest, ChatStreamEvent, ChatTrace, ToolCall};
 use claw_interface::http::StreamingHttp;
 use claw_interface::{Cancel, ClawHttp, ClawTimer};
 use claw_tool::{
-    ToolDetachHandle, ToolInvocation, ToolJoinHandle, ToolOutput, ToolRunner, ToolSetHandle,
+    JoinedOutput, ToolDetachHandle, ToolInvocation, ToolJoinHandle, ToolOutput, ToolRunner,
+    ToolSetHandle,
 };
 use claw_utils::stream::StreamPart;
 use futures_lite::{future, StreamExt};
@@ -17,6 +18,7 @@ use super::{
     IterationLoop, PendingToolPermission, PermissionActivation, ToolAuthorization, ToolCallId,
     ToolCallIdAllocator, ToolPermission, ToolPermissionPolicy, ToolPermissionRequest,
 };
+use crate::session::ToolResultEvent;
 
 struct ScheduledCall {
     id: ToolCallId,
@@ -47,7 +49,7 @@ struct PendingApproval<'a> {
 
 enum ToolBatchUpdate {
     Permission(ToolPermission),
-    Execution(Option<(ToolInvocation, ToolOutput)>),
+    Execution(Option<JoinedOutput>),
     Stop(super::super::stream::RunStop),
 }
 
@@ -352,7 +354,7 @@ impl<'a> ToolPhase<'a> {
                 return Ok(Some(IterationLoopEvent::Detached(detached)));
             }
             if let Some((call, output)) = self.ready_results.pop_front() {
-                return self.tool_result(call, output).map(Some);
+                return self.tool_result(call, output, false).map(Some);
             }
             if self.results_ended {
                 return Ok(None);
@@ -420,8 +422,8 @@ impl<'a> ToolPhase<'a> {
 
             match update {
                 ToolBatchUpdate::Execution(Some(result)) => {
-                    let (call, output) = tool_result_parts(result);
-                    return self.tool_result(call, output).map(Some);
+                    let (call, output, background) = tool_result_parts(result);
+                    return self.tool_result(call, output, background).map(Some);
                 }
                 ToolBatchUpdate::Execution(None) => self.joined = None,
                 ToolBatchUpdate::Stop(super::super::stream::RunStop::Interrupted) => {
@@ -457,6 +459,7 @@ impl<'a> ToolPhase<'a> {
                                         content: reason,
                                         ok: false,
                                     },
+                                    false,
                                 )
                                 .map(Some);
                         }
@@ -478,13 +481,18 @@ impl<'a> ToolPhase<'a> {
         &mut self,
         call: ToolCall,
         output: ToolOutput,
+        background: bool,
     ) -> Result<IterationLoopEvent, IterationLoopError> {
         self.remaining_results = self
             .remaining_results
             .checked_sub(1)
             .ok_or(IterationLoopError::IncompleteToolBatch)?;
         Ok(IterationLoopEvent::Iteration(IterationEvent::ToolResult(
-            StreamPart::Delta((call, output)),
+            StreamPart::Delta(ToolResultEvent {
+                call,
+                output,
+                background,
+            }),
         )))
     }
 
@@ -514,14 +522,15 @@ fn dispatch_scheduled_calls(
     (Some(joined), detached)
 }
 
-fn tool_result_parts((invocation, output): (ToolInvocation, ToolOutput)) -> (ToolCall, ToolOutput) {
+fn tool_result_parts(joined: JoinedOutput) -> (ToolCall, ToolOutput, bool) {
     (
         ToolCall {
-            id: invocation.id().unwrap_or_default().to_owned(),
-            name: invocation.name().to_owned(),
-            arguments_json: invocation.arguments_json().to_owned(),
+            id: joined.invocation.id().unwrap_or_default().to_owned(),
+            name: joined.invocation.name().to_owned(),
+            arguments_json: joined.invocation.arguments_json().to_owned(),
         },
-        output,
+        joined.output,
+        joined.background,
     )
 }
 
@@ -712,10 +721,12 @@ mod tests {
         let results = events
             .into_iter()
             .filter_map(|event| match event {
-                IterationLoopEvent::Iteration(IterationEvent::ToolResult(StreamPart::Delta((
-                    call,
-                    output,
-                )))) => Some((call.id, output)),
+                IterationLoopEvent::Iteration(IterationEvent::ToolResult(StreamPart::Delta(
+                    event,
+                ))) => {
+                    assert!(!event.background);
+                    Some((event.call.id, event.output))
+                }
                 _ => None,
             })
             .collect::<Vec<_>>();

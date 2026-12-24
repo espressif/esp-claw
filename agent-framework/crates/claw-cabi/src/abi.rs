@@ -25,6 +25,7 @@ pub struct ClawAgentConfig {
     pub lua_runtime: *mut c_void,
     pub resolve_tool_route: Option<crate::lua_abi::ResolveRoute>,
     pub tool_route_ctx: *mut c_void,
+    pub lua_exec_yield_ms: u32,
 }
 
 /// One LLM API configuration linked to an agent purpose.
@@ -61,7 +62,7 @@ pub const CLAW_AGENT_EVENT_KIND_REASONING_DELTA: c_int = 3;
 pub const CLAW_AGENT_EVENT_KIND_REASONING_END: c_int = 4;
 pub const CLAW_AGENT_EVENT_KIND_OUTPUT_DELTA: c_int = 5;
 pub const CLAW_AGENT_EVENT_KIND_OUTPUT_END: c_int = 6;
-pub const CLAW_AGENT_EVENT_KIND_TOOL_CALL: c_int = 7;
+pub const CLAW_AGENT_EVENT_KIND_TOOL_RESULT: c_int = 7;
 pub const CLAW_AGENT_EVENT_KIND_TOOL_CALLS_END: c_int = 8;
 pub const CLAW_AGENT_EVENT_KIND_ITERATION_ENDED: c_int = 9;
 pub const CLAW_AGENT_EVENT_KIND_TURN_ENDED: c_int = 10;
@@ -80,6 +81,10 @@ pub const CLAW_AGENT_TURN_ORIGIN_TOOL_CALL: c_int = 1;
 
 pub const CLAW_AGENT_INPUT_REQUEST_KIND_OPERATION_APPROVAL: c_int = 1;
 pub const CLAW_AGENT_INPUT_REQUEST_KIND_PERMISSION_APPROVAL: c_int = 0;
+
+pub const CLAW_AGENT_INPUT_APPEND: c_int = 0;
+pub const CLAW_AGENT_INPUT_INTERRUPT: c_int = 1;
+pub const CLAW_AGENT_INPUT_RESPOND: c_int = 2;
 
 #[repr(C)]
 #[derive(Clone, Copy)]

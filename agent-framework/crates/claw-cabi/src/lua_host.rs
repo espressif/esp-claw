@@ -7,6 +7,7 @@ use claw_tool::{
 use core::ffi::{c_char, c_int, c_void, CStr};
 use futures_channel::oneshot;
 use std::ffi::CString;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -59,6 +60,12 @@ impl InvocationContext {
             )?,
             route: None,
         })
+    }
+
+    pub(crate) fn disable_tool_yield(&self) -> bool {
+        self.route
+            .as_ref()
+            .is_some_and(|route| route.disable_tool_yield)
     }
 
     fn ffi(&self) -> ExecutionContext {
@@ -195,6 +202,10 @@ impl LuaHost {
         Ok(receiver)
     }
 
+    pub(crate) fn default_timeout_ms(self) -> u32 {
+        unsafe { claw_lua_runtime_default_timeout_ms(self.runtime) }
+    }
+
     /// `path_rule` describes the accepted script paths for a path request; the runtime rejects a path outside them
     /// as an invalid argument, and the error then says what a valid path is.
     pub(crate) fn submit(
@@ -202,12 +213,14 @@ impl LuaHost {
         mut request: LuaRequest,
         context: Arc<InvocationContext>,
         path_rule: Option<&str>,
-    ) -> ToolResult<(String, ToolCompletionFuture)> {
+    ) -> ToolResult<(String, ToolCompletionFuture, Arc<AtomicBool>)> {
         let (sender, receiver) = oneshot::channel();
+        let approval_active = Arc::new(AtomicBool::new(false));
         let completion = Box::new(JobCompletion {
             host: self,
             context: Arc::clone(&context),
             sender,
+            approval_active: Arc::clone(&approval_active),
             #[cfg(target_os = "espidf")]
             operation: None,
         });
@@ -254,7 +267,7 @@ impl LuaHost {
             guard.armed = false;
             result
         });
-        Ok((id_string, future))
+        Ok((id_string, future, approval_active))
     }
 
     fn job_state(
@@ -455,19 +468,26 @@ pub(crate) unsafe extern "C" fn approve_operation(
         };
         if api.is_null() || args.is_null() || job.sender.is_canceled() {
             job.operation = None;
+            job.approval_active.store(false, Ordering::Release);
             return ESP_ERR_INVALID_ARG;
         }
         if job.operation.is_none() {
+            // Mark approval active before publishing the request so foreground yield cannot end the turn early.
+            job.approval_active.store(true, Ordering::Release);
             let identity = job.context.identity;
             let control = match crate::runtime::operation_control(identity.session_id) {
                 Ok(control) => control,
-                Err(error) => return error,
+                Err(error) => {
+                    job.approval_active.store(false, Ordering::Release);
+                    return error;
+                }
             };
             let (Ok(name), Ok(arguments), Ok(id)) = (
                 unsafe { CStr::from_ptr(api) }.to_str(),
                 unsafe { CStr::from_ptr(args) }.to_str(),
                 job.context.call_id.to_str(),
             ) else {
+                job.approval_active.store(false, Ordering::Release);
                 return ESP_ERR_INVALID_ARG;
             };
             let call = ToolCall {
@@ -480,6 +500,7 @@ pub(crate) unsafe extern "C" fn approve_operation(
                 TurnId::new(identity.turn_id),
                 call,
             ) else {
+                job.approval_active.store(false, Ordering::Release);
                 return crate::abi::ESP_ERR_INVALID_STATE;
             };
             job.operation = Some(operation);
@@ -492,6 +513,7 @@ pub(crate) unsafe extern "C" fn approve_operation(
             return ESP_ERR_NOT_FINISHED;
         };
         job.operation = None;
+        job.approval_active.store(false, Ordering::Release);
         if allowed {
             ESP_OK
         } else {
@@ -506,10 +528,12 @@ struct JobCompletion {
     host: LuaHost,
     context: Arc<InvocationContext>,
     sender: oneshot::Sender<ToolResult<ToolOutput>>,
+    approval_active: Arc<AtomicBool>,
 }
 
 unsafe extern "C" fn job_complete(id: *const c_char, _status: c_int, ctx: *mut c_void) {
     let completion = unsafe { Box::from_raw(ctx.cast::<JobCompletion>()) };
+    completion.approval_active.store(false, Ordering::Release);
     if !completion.sender.is_canceled() {
         // Capture while the native record is pinned; future polling may happen
         // after a new job has evicted it. Always use the native allocator to free.
