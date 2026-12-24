@@ -3,12 +3,16 @@ import { ApiError, type WebImApproval, cancelWebimTurn, createWebimSession, dele
 import { t } from '../i18n';
 import { interruptLive, liveLayout, MAX_LIVE_TURNS, newLiveTurn, reduceLive, type AgentEvent, type LiveTurn } from './webimLive';
 
-type PendingMessage = { id: string; text: string; files: string[]; afterSeq: number; state: 'sending' | 'accepted' | 'failed' };
+type PendingMessage = { id: string; text: string; files: string[]; afterSeq?: number; state: 'sending' | 'accepted' | 'failed' };
 type ChatRow = { key: string; message?: WebImMessage; notice?: WebImNotice; pending?: PendingMessage; turn?: LiveTurn };
 type Thread = { approval?: WebImApproval; replying?: boolean; total: number; turns: LiveTurn[]; awaitingBase?: number; streamGap: boolean; messages: WebImMessage[]; notices: WebImNotice[]; draft: string; files: string[]; before: number; more: boolean; loading: boolean; scroll: number; loaded: boolean; error: string; pending?: PendingMessage; run: WebImSession['run_state']; stopping: boolean; delivery: string };
 const emptyThread = (): Thread => ({ total: 0, turns: [], streamGap: false, messages: [], notices: [], draft: '', files: [], before: 0, more: false, loading: false, scroll: -1, loaded: false, error: '', run: 'idle', stopping: false, delivery: '' });
 const pendingText = (pending: PendingMessage) => pending.text + pending.files.map(file => `\n/files${file}`).join('');
-const pendingSaved = (messages: WebImMessage[], pending: PendingMessage) => messages.some(message => message.role === 'user' && message.seq > pending.afterSeq && message.text === pendingText(pending));
+const pendingSaved = (messages: WebImMessage[], pending: PendingMessage) =>
+  pending.afterSeq !== undefined &&
+  messages.some(message => message.role === 'user' && message.seq > pending.afterSeq! && message.text === pendingText(pending));
+const resetPendingForBoot = (pending?: PendingMessage): PendingMessage | undefined =>
+  pending ? { ...pending, afterSeq: undefined, state: 'failed' } : undefined;
 const STORAGE_KEY = 'esp-claw-active-session';
 const noticeMax = (items: WebImNotice[]) => items.reduce((max, item) => Math.max(max, item.id), 0);
 const mergeNotices = (base: WebImNotice[], extra: WebImNotice[]) => {
@@ -34,7 +38,7 @@ export function createWebChat() {
   const [threads, setThreads] = createStore<Record<string, Thread>>({ '': emptyThread() });
   const [noticeRevision, setNoticeRevision] = createSignal(0);
   let cursor = 0, boot = '', disposed = false, refreshing = false, refreshAgain = false, creating = false;
-  const loadingGenerations = new Map<string, number>();
+  const inFlightLoads = new Map<string, { generation: number; promise: Promise<void> }>();
   const pendingLoad = new Set<string>();
   let listGeneration = 0;
   let socket: WebSocket | undefined;
@@ -125,12 +129,12 @@ export function createWebChat() {
             run: 'idle',
             stopping: false,
             more: false,
-            pending: pending ? { ...pending, afterSeq: 0, state: 'failed' } : undefined,
+            pending: resetPendingForBoot(pending),
           });
           generations.set(id, (generations.get(id) ?? 0) + 1);
         }
       });
-      loadingGenerations.clear();
+      inFlightLoads.clear();
       setError(t('chatRestarted') as string);
     }
     boot = next;
@@ -149,85 +153,92 @@ export function createWebChat() {
     setSessions([...merged.values()].sort((a, b) => b.activity_order - a.activity_order || a.session.localeCompare(b.session)));
     setOnline(true); setError('');
   };
-  const load = async (id: string, older = false) => {
-    if (!id || disposed) return;
-    if (loadingGenerations.has(id)) {
+  const load = (id: string, older = false): Promise<void> => {
+    if (!id || disposed) return Promise.resolve();
+    const activeLoad = inFlightLoads.get(id);
+    if (activeLoad) {
       if (!older) pendingLoad.add(id);
-      return;
+      return activeLoad.promise;
     }
     pendingLoad.delete(id);
     let generation = (generations.get(id) ?? 0) + 1;
     generations.set(id, generation);
-    loadingGenerations.set(id, generation);
-    setThreads((draft) => { ensureThread(draft, id).loading = true; });
-    try {
-      const page = await fetchWebimHistory(id, older ? (threads[id]?.before ?? 0) : 0);
-      if (disposed || generations.get(id) !== generation) return;
-      const restarted = checkBoot(page.boot_id);
-      if (restarted) {
-        generation = (generations.get(id) ?? generation) + 1;
-        generations.set(id, generation);
-        loadingGenerations.set(id, generation);
-      }
-      const previous = threads[id] ?? emptyThread();
-      const current: Thread = restarted
-        ? {
-            ...emptyThread(),
-            pending: previous.pending
-              ? { ...previous.pending, afterSeq: 0, state: 'failed' }
-              : undefined,
-          }
-        : previous;
-      const messages = new Map(current.messages.map(m => [m.seq, m]));
-      page.messages.forEach(m => messages.set(m.seq, m));
-      const incoming = page.notices ?? [];
-      const local = current.notices;
-      // A history response started before the push must not hide that delivery.
-      const notices = older || noticeMax(incoming) < noticeMax(local) ? mergeNotices(local, incoming) : incoming;
-      const pending = current.pending;
-      const turns = current.turns.map(turn => page.run_state === 'idle' && Date.now() - turn.lastEventAt > 5000 ? interruptLive(turn) : turn);
-      const runState = turns.some(turn => turn.state === 'running') ? 'running' : page.run_state;
-      setThreads((draft) => {
-        Object.assign(ensureThread(draft, id), {
-          total: page.total,
-          turns,
-          approval: page.approval,
-          messages: [...messages.values()].filter(m => m.seq <= page.total).sort((a, b) => a.seq - b.seq),
-          loaded: true,
-          loading: false,
-          error: page.approval && page.approval.request_id === current.approval?.request_id ? current.error : '',
-          run: runState,
-          stopping: runState === 'idle' ? false : current.stopping,
-          delivery: page.delivery_state ?? '',
-          ...(older || !current.loaded ? { before: page.next_before, more: page.has_more } : {}),
-          pending: pending && pending.state !== 'sending' && pendingSaved(page.messages, pending) ? undefined : pending,
+    const entry = { generation, promise: Promise.resolve() };
+    entry.promise = (async () => {
+      setThreads((draft) => { ensureThread(draft, id).loading = true; });
+      try {
+        const page = await fetchWebimHistory(id, older ? (threads[id]?.before ?? 0) : 0);
+        if (disposed || generations.get(id) !== generation) return;
+        const restarted = checkBoot(page.boot_id);
+        if (restarted) {
+          generation = (generations.get(id) ?? generation) + 1;
+          generations.set(id, generation);
+          entry.generation = generation;
+          inFlightLoads.set(id, entry);
+        }
+        const previous = threads[id] ?? emptyThread();
+        const current: Thread = restarted
+          ? { ...emptyThread(), pending: resetPendingForBoot(previous.pending) }
+          : previous;
+        const messages = new Map(current.messages.map(m => [m.seq, m]));
+        page.messages.forEach(m => messages.set(m.seq, m));
+        const incoming = page.notices ?? [];
+        const local = current.notices;
+        // A history response started before the push must not hide that delivery.
+        const notices = older || noticeMax(incoming) < noticeMax(local) ? mergeNotices(local, incoming) : incoming;
+        const pending = current.pending;
+        const turns = current.turns.map(turn => page.run_state === 'idle' && Date.now() - turn.lastEventAt > 5000 ? interruptLive(turn) : turn);
+        const runState = turns.some(turn => turn.state === 'running') ? 'running' : page.run_state;
+        setThreads((draft) => {
+          Object.assign(ensureThread(draft, id), {
+            total: page.total,
+            turns,
+            approval: page.approval,
+            messages: [...messages.values()].filter(m => m.seq <= page.total).sort((a, b) => a.seq - b.seq),
+            loaded: true,
+            loading: false,
+            error: page.approval && page.approval.request_id === current.approval?.request_id ? current.error : '',
+            run: runState,
+            stopping: runState === 'idle' ? false : current.stopping,
+            delivery: page.delivery_state ?? '',
+            ...(older || !current.loaded ? { before: page.next_before, more: page.has_more } : {}),
+            pending: pending && pending.state !== 'sending' && pendingSaved(page.messages, pending) ? undefined : pending,
+          });
         });
-      });
-      publishNotices(id, notices, restarted);
-      setOnline(true);
-    } catch (e) {
-      if (!disposed && generations.get(id) === generation) {
-        const message = (e as Error).message;
-        setThreads((draft) => { Object.assign(ensureThread(draft, id), { loading: false, error: message }); });
-        if (message.includes('session_not_found')) {
-          pendingLoad.delete(id);
-          const remaining = sessions().filter(s => s.session !== id);
-          setSessions(remaining);
-          if (active() === id) {
-            const next = remaining[0]?.session ?? '';
-            setThreads((draft) => { ensureThread(draft, next); });
-            setActive(next); remember(next); void load(next);
+        publishNotices(id, notices, restarted);
+        setOnline(true);
+      } catch (e) {
+        if (!disposed && generations.get(id) === generation) {
+          const message = (e as Error).message;
+          setThreads((draft) => { Object.assign(ensureThread(draft, id), { loading: false, error: message }); });
+          if (message.includes('session_not_found')) {
+            pendingLoad.delete(id);
+            const remaining = sessions().filter(s => s.session !== id);
+            setSessions(remaining);
+            if (active() === id) {
+              const next = remaining[0]?.session ?? '';
+              setThreads((draft) => { ensureThread(draft, next); });
+              setActive(next); remember(next); void load(next);
+            }
+          }
+        }
+      } finally {
+        if (inFlightLoads.get(id)?.generation === generation) {
+          inFlightLoads.delete(id);
+          if (!disposed && generations.get(id) === generation && pendingLoad.has(id)) {
+            pendingLoad.delete(id);
+            void load(id);
           }
         }
       }
-    } finally {
-      if (loadingGenerations.get(id) === generation) {
-        loadingGenerations.delete(id);
-        if (!disposed && generations.get(id) === generation && pendingLoad.has(id)) {
-          pendingLoad.delete(id);
-          void load(id);
-        }
-      }
+    })();
+    inFlightLoads.set(id, entry);
+    return entry.promise;
+  };
+  const loadLatest = async (id: string) => {
+    await load(id);
+    while (!disposed && inFlightLoads.has(id)) {
+      await inFlightLoads.get(id)!.promise;
     }
   };
   const select = async (id: string) => {
@@ -291,11 +302,11 @@ export function createWebChat() {
           if (active() === '') { setActive(id); remember(id); }
         }
         await watch(id);
-        await load(id);
+        await loadLatest(id);
         if (disposed) return;
-        if (!retry) pending = { ...pending, afterSeq: threads[id]?.total ?? 0 };
+        if (!retry || pending.afterSeq === undefined) pending = { ...pending, afterSeq: threads[id]?.total ?? 0 };
         generations.set(id, (generations.get(id) ?? 0) + 1);
-        loadingGenerations.delete(id);
+        inFlightLoads.delete(id);
         setThreads((state) => { Object.assign(ensureThread(state, id), { awaitingBase: pending.afterSeq, loading: false, error: '', pending }); });
       }
       const receipt = await sendWebimMessage(id, messageId, text, files, reply);
@@ -351,7 +362,8 @@ export function createWebChat() {
     await deleteWebimSession(id);
     if (disposed) return;
     generations.set(id, (generations.get(id) ?? 0) + 1);
-    loadingGenerations.delete(id);
+    inFlightLoads.delete(id);
+    pendingLoad.delete(id);
     const remaining = sessions().filter(s => s.session !== id);
     setSessions(remaining);
     if (active() === id) await select(remaining[0]?.session ?? '');
