@@ -17,7 +17,6 @@ set(EDGE_AGENT_FATFS_SOURCE_ROOT "${EDGE_AGENT_FATFS_IMAGE_ROOT}/storage")
 set(EDGE_AGENT_FATFS_BUILD_ROOT "${CMAKE_BINARY_DIR}/fatfs_image")
 set(EDGE_AGENT_FATFS_SYSTEM_SOURCE_ROOT "${EDGE_AGENT_FATFS_IMAGE_ROOT}/system")
 set(EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT "${CMAKE_BINARY_DIR}/system_fs_image")
-set(EDGE_AGENT_FATFS_STORAGE_COPY_COMMANDS "")
 set(EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS "")
 if(CONFIG_SYSTEM_UI_SCENE_SUPPORT)
     idf_component_get_property(system_ui_dir system_ui COMPONENT_DIR)
@@ -53,19 +52,25 @@ if(EDGE_AGENT_BOARD_PATH)
     endif()
 endif()
 
-add_custom_target(edge_agent_prepare_fatfs_image ALL
-    COMMAND ${CMAKE_COMMAND} -E rm -rf "${EDGE_AGENT_FATFS_BUILD_ROOT}"
-    COMMAND ${CMAKE_COMMAND} -E make_directory "${EDGE_AGENT_FATFS_BUILD_ROOT}"
+# Always seed DATA recovery assets from /system/.recovery so resets restore defaults on every board.
+list(APPEND EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS
     COMMAND ${CMAKE_COMMAND} -E copy_directory
             "${EDGE_AGENT_FATFS_SOURCE_ROOT}"
-            "${EDGE_AGENT_FATFS_BUILD_ROOT}"
-    ${EDGE_AGENT_FATFS_STORAGE_COPY_COMMANDS}
-    VERBATIM
-)
+            "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}/.recovery")
+if(NOT CONFIG_APP_FS_REQUIRE_BOARD_STORAGE)
+    add_custom_target(edge_agent_prepare_fatfs_image ALL
+        COMMAND ${CMAKE_COMMAND} -E rm -rf "${EDGE_AGENT_FATFS_BUILD_ROOT}"
+        COMMAND ${CMAKE_COMMAND} -E make_directory "${EDGE_AGENT_FATFS_BUILD_ROOT}"
+        COMMAND ${CMAKE_COMMAND} -E copy_directory
+                "${EDGE_AGENT_FATFS_SOURCE_ROOT}"
+                "${EDGE_AGENT_FATFS_BUILD_ROOT}"
+        VERBATIM
+    )
+endif()
 
 # Prepare the read-only system partition build tree: mirror the source
 # system_fs_image/ into a build-side staging dir that skill/lua syncs
-# can also write into before fatfsgen packs it.
+# can also write into before it is packed.
 add_custom_target(edge_agent_prepare_system_fs_image ALL
     COMMAND ${CMAKE_COMMAND} -E rm -rf "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}"
     COMMAND ${CMAKE_COMMAND} -E make_directory "${EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT}"
@@ -87,7 +92,10 @@ function(edge_agent_create_system_image)
 endfunction()
 
 edge_agent_create_system_image()
-fatfs_create_spiflash_image(storage "${EDGE_AGENT_FATFS_BUILD_ROOT}" FLASH_IN_PROJECT)
+if(NOT CONFIG_APP_FS_REQUIRE_BOARD_STORAGE)
+    fatfs_create_spiflash_image(storage "${EDGE_AGENT_FATFS_BUILD_ROOT}" FLASH_IN_PROJECT)
+    add_dependencies(fatfs_storage_bin edge_agent_prepare_fatfs_image)
+endif()
 
 # Skill / Lua resources are now baked into the read-only system partition
 # so storage can be reformatted at runtime without losing them.
@@ -106,7 +114,6 @@ add_dependencies(skill_builder_sync_skills edge_agent_prepare_system_fs_image)
 add_dependencies(lua_module_builder_sync_builtin_scripts edge_agent_prepare_system_fs_image)
 add_dependencies(lua_module_builder_sync_docs edge_agent_prepare_system_fs_image)
 add_dependencies(fatfs_system_bin edge_agent_prepare_system_fs_image)
-add_dependencies(fatfs_storage_bin edge_agent_prepare_fatfs_image)
 
 if(EDGE_AGENT_BOARD_PATH AND EXISTS "${EDGE_AGENT_BOARD_PATH}/project_after.cmake")
     include("${EDGE_AGENT_BOARD_PATH}/project_after.cmake")

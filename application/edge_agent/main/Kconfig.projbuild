@@ -30,6 +30,14 @@ menu "App Config"
         bool
         default y if ESP_BOARD_WAVESHARE_ESP32_S3_RLCD_4_2
 
+    config APP_FS_REQUIRE_BOARD_STORAGE
+        bool "Require board-managed DATA storage"
+        default n
+        help
+            Fail startup when Board Manager does not expose a board-managed DATA
+            storage volume instead of falling back to an SD card or NOR flash
+            storage partition.
+
     config APP_TIME_SYNC
         bool "Enable system time synchronization service"
         default y

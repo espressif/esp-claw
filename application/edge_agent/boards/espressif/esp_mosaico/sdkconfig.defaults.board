@@ -31,9 +31,9 @@ CONFIG_SPIRAM_ALLOW_BSS_SEG_EXTERNAL_MEMORY=y
 CONFIG_SPIRAM_ALLOW_NOINIT_SEG_EXTERNAL_MEMORY=n
 
 CONFIG_SPI_FLASH_AUTO_SUSPEND=y
-# Auto-suspend allows the SDK to keep operation code and associated constants
-# in mapped memory instead of reserving internal SRAM for noflash sections.
-CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM=n
+# The panic writer uses the no-OS flash driver, which suspends the cache
+# even when normal flash operations use auto-suspend.
+CONFIG_SPI_FLASH_PLACE_FUNCTIONS_IN_IRAM=y
 
 # Keep I2S channel/controller state and its ISR dependencies in internal RAM.
 # Default-capability allocation otherwise sends these objects to PSRAM.

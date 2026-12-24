@@ -35,6 +35,11 @@ python3 boards/espressif/esp_mosaico/mosaico.py build --bundle update
 
 There is no onboard camera or SD card. A camera module can be connected through the left expansion slot.
 
+Claw mounts the read-only `system` partition as FATFS and stores writable files in
+`/nand/claw` on the SPI NAND LittleFS volume provisioned by Vibe Mode. Storage
+reset clears the Claw directory and restores the built-in recovery seeds from
+`/system/.recovery`.
+
 The product cell is rated 3.7 V nominal / 65 mAh. Application gauge startup
 preserves learned FCC when the stored design capacity matches. The BQ27220
 driver is resolved through the BSP and used without a build-local source
