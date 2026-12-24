@@ -14,13 +14,13 @@ Each Lua job runs in an isolated Lua 5.5 VM. The application registers modules a
 
 | Tool | Parameters | Behavior |
 | --- | --- | --- |
-| `lua_exec` | Exactly one of `code` or `path`; optional `args`, `timeout_ms` | Waits for return value and `print` output without blocking other sessions |
+| `lua_exec` | Exactly one of `code` or `path`; optional `args`, `timeout_ms`, `yield_time_ms` | Waits for return value and `print` output (default `CONFIG_APP_LUA_EXEC_YIELD_MS` = 10000 ms); returns `running` + `job_id` on timeout and delivers completion later, or waits to finish when `yield_time_ms=0` |
 | `lua_run` | `path`; optional `args`, `timeout_ms`, `name`, `exclusive`, `replace` | Returns accepted + `job_id` immediately; delivers completion back to the calling Agent |
 | `lua_jobs` | `action` (`list` / `get` / `tail` / `stop`) | Lists, inspects, tails logs, or cancels jobs; `get`/`tail`/`stop` require `job_id` or `name` (`stop` also accepts `all=true` with `exclusive` filter and `wait_ms` 0–10000 ms) |
 
 - `name` and `exclusive` are capped at **31 UTF-8 bytes**. With `replace=true`, conflicting active jobs are signalled to stop and the submission returns `busy` until old resources finish releasing.
 - Omitting `timeout_ms` uses the host default; `0` runs until cancelled. Normal turn completion leaves background jobs running; hard session cancellation or closure cancels owned background work.
-- **Critical operation approvals**: inside `lua_exec` (or sync sub-calls), `system.restart` (including `sh reboot`), `storage.format_data`, and `app.remove` pause for user confirmation (60 s timeout). `lua_run`, async child jobs, Router, Scheduler, Apps, and MCP calls receive `approval_denied` (see [Security & Permissions](@lang/develop/architecture/security-model)).
+- **Critical operation approvals**: inside `lua_exec` (or sync sub-calls), `system.restart` (including `sh reboot`), `storage.format_data`, and `app.remove` pause for user confirmation (60 s timeout; background yielding is suppressed while approval is pending so the turn stays alive). `lua_run`, async child jobs, Router, Scheduler, Apps, and MCP calls receive `approval_denied` (see [Security & Permissions](@lang/develop/architecture/security-model)).
 
 ## Results, Logs & Memory Budgets
 

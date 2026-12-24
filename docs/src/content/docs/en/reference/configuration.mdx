@@ -116,6 +116,7 @@ Set via `idf.py menuconfig` → `(Top)` → `App Config` and `IM Backends` (requ
 | `APP_ENABLE_CLI`, `APP_EVENT_ROUTER`, `APP_SCHEDULER`, `APP_TIME_SYNC`, `APP_MCP_SERVER` | Toggle serial Console, Event Router, Scheduler, time sync, and MCP server |
 | `APP_MCP_DEVELOPMENT`, `APP_MCP_STACK_PSRAM` | Enable LAN MCP dev tools; place the 12 KiB MCP HTTP stack in PSRAM |
 | `APP_LUA_MODULE_*`, `APP_LUA_DRIVER_*` | Select Lua modules and hardware drivers compiled into firmware |
+| `APP_LUA_EXEC_YIELD_MS` | Default `lua_exec` foreground wait before yielding a running job ID (ms, default `10000`; `0` disables auto-yield) |
 | `CLAW_LUA_LOG_BYTES`, `CLAW_LUA_CONSOLE_OUTPUT`, `CLAW_LUA_NATIVE_RESERVE_BYTES` | Job log ring capacity, serial log mirroring, and native buffer reserve (512 KiB default on PSRAM boards) |
 | `CLAW_IM_*` | Select compiled IM backends (QQ, Feishu, Telegram, WeChat, Local/Web IM) |
 | `APP_HTTP_TASK_STACK`, `APP_HTTP_MAX_CLIENTS`, `APP_HTTP_WS_CLIENTS`, `HTTP_MAX_UPLOAD_SIZE` | Web Console HTTP stack (12288 B default), client limits (6 / 2 WS), and upload cap |

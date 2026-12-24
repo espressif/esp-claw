@@ -14,13 +14,13 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 | 工具 | 参数 | 行为说明 |
 | --- | --- | --- |
-| `lua_exec` | `code` 或 `path`（二选一）；可选 `args`、`timeout_ms` | 同步等待返回值与 `print` 输出；异步等待期间不占用其他会话的执行器 |
+| `lua_exec` | `code` 或 `path`（二选一）；可选 `args`、`timeout_ms`、`yield_time_ms` | 前台等待返回值与 `print` 输出（默认 `CONFIG_APP_LUA_EXEC_YIELD_MS` = 10000 ms）；超时返回 `running` 与 `job_id` 并于完成后自动交付原 Agent，`yield_time_ms=0` 等待完成 |
 | `lua_run` | `path`；可选 `args`、`timeout_ms`、`name`、`exclusive`、`replace` | 立即返回 accepted 与 `job_id`；结果与日志随后交付发起它的 Agent |
 | `lua_jobs` | `action`（`list` / `get` / `tail` / `stop`） | 查询状态、结果、日志或请求取消；`get`/`tail`/`stop` 需指定 `job_id` 或 `name`（`stop` 支持 `all=true` 按 `exclusive` 筛选，`wait_ms` 为 0–10000 ms） |
 
 - `name` 与 `exclusive` 最多 **31 个 UTF-8 字节**。`replace=true` 遇到活动冲突任务时会先请求取消并返回 `busy`，须等待旧任务释放后再重新提交。
 - 省略 `timeout_ms` 使用宿主默认时限，显式 `0` 表示持续运行直到取消。普通 Turn 结束不取消后台任务；会话硬取消或关闭会取消其拥有的后台任务。
-- **高危操作审批**：`lua_exec` 及其同步子调用中执行 `system.restart`（含 `sh reboot`）、`storage.format_data` 或 `app.remove` 时会暂停等待发起人确认（超时 60 秒）；`lua_run`、异步子任务、Router、Scheduler、App 与 MCP 调用均返回 `approval_denied`（详见 [安全与权限边界](@lang/develop/architecture/security-model)）。
+- **高危操作审批**：`lua_exec` 及其同步子调用中执行 `system.restart`（含 `sh reboot`）、`storage.format_data` 或 `app.remove` 时会暂停等待发起人确认（超时 60 秒；等待审批期间抑制 `lua_exec` 自动转后台，避免误撤回审批）；`lua_run`、异步子任务、Router、Scheduler、App 与 MCP 调用均返回 `approval_denied`（详见 [安全与权限边界](@lang/develop/architecture/security-model)）。
 
 ## 结果、日志与内存预算
 

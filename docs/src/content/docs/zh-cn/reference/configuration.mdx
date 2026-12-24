@@ -116,6 +116,7 @@ curl -H 'Content-Type: application/json' -d '{"theme_id":"reef","_revisions":{"s
 | `APP_ENABLE_CLI`、`APP_EVENT_ROUTER`、`APP_SCHEDULER`、`APP_TIME_SYNC`、`APP_MCP_SERVER` | 控制串口控制台、Event Router、调度器、时间同步与 MCP 服务编译 |
 | `APP_MCP_DEVELOPMENT`、`APP_MCP_STACK_PSRAM` | 启用局域网 MCP 远程开发工具；将 12 KiB MCP HTTP 栈置于 PSRAM |
 | `APP_LUA_MODULE_*`、`APP_LUA_DRIVER_*` | 选择编入固件的 Lua 模块与硬件外设驱动 |
+| `APP_LUA_EXEC_YIELD_MS` | `lua_exec` 自动转后台前的默认前台等待时间（毫秒，默认 `10000`；`0` 表示禁用自动转后台） |
 | `CLAW_LUA_LOG_BYTES`、`CLAW_LUA_CONSOLE_OUTPUT`、`CLAW_LUA_NATIVE_RESERVE_BYTES` | 任务日志环上限、串口输出镜像开关与大块原生缓冲余量（PSRAM 板默认 512 KiB） |
 | `CLAW_IM_*` | 选择编译启用的 IM 后端（QQ、飞书、Telegram、微信、Local/Web IM） |
 | `APP_HTTP_TASK_STACK`、`APP_HTTP_MAX_CLIENTS`、`APP_HTTP_WS_CLIENTS`、`HTTP_MAX_UPLOAD_SIZE` | Web 控制台 HTTP 栈大小（默认 12288 B）、最大连接数（6 / 2 WS）与上传限制 |

@@ -11,7 +11,7 @@ Lua is the unified scripting layer connecting device hardware, native services, 
 
 | Entry Point | Best For | Lifecycle & Characteristics |
 | --- | --- | --- |
-| **`lua_exec`** (Agent tool) | Short scripts, quick reads, file edits | Waits synchronously for return value & `print` output without blocking other sessions |
+| **`lua_exec`** (Agent tool) | Short scripts, quick reads, file edits | Waits for return value & `print` output; after 10 s by default yields a background job and delivers completion later |
 | **`lua_run`** (Agent tool) | Long-running monitors, UI, background tasks | Returns `job_id` immediately and delivers completion back to the calling Agent; supports `exclusive` and `replace` |
 | **Event Router `run_script`** | Sensor triggers, shortcuts, boot actions | Deterministic local execution without waking an LLM |
 | **Device Apps** | Interactive apps with `launcher.json` | Started and stopped explicitly via Launcher or MCP |

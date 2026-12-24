@@ -143,13 +143,14 @@ across Sessions; a future directory cache must remain a rebuildable read model.
 - `dispatch` accepts exactly one message only while Agent is idle between
   turns. It never queues a second message and never appends directly into a
   running BaseAgent task.
-- Static detached tools return the framework's immediate accepted result.
-  Dynamically detached tools first start their operation and provide both a
-  domain-specific accepted result and an owned completion future. In both
-  cases, BaseAgent moves the optional `ToolDetachHandle` through its internal
-  stream into the Agent's transient runtime before consuming joined
-  settlements. No runtime callback is installed in ToolSet, and neither handle
-  is model-visible.
+- Detached tools implement `DetachedToolHandler` and decide at runtime
+  whether to settle synchronously via `DetachedTool::completed(output)` or to
+  return an accepted receipt with an owned completion future via
+  `DetachedTool::new(accepted, completion)`. When a completion is returned,
+  BaseAgent moves the optional `ToolDetachHandle` through its internal stream
+  into the Agent's transient runtime before consuming joined settlements. No
+  runtime callback is installed in ToolSet, and neither handle is
+  model-visible.
 - If a detached completion arrives while BaseAgent is still running, Agent
   injects a marked continuation at the next safe BaseAgent iteration boundary
   and keeps the same Agent turn. If it arrives while BaseAgent is stopped,
