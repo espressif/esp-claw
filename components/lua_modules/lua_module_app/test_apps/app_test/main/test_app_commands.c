@@ -16,6 +16,7 @@
 #include "claw_test_runner.h"
 #include "lua_module_app.h"
 #include "lua_module_runtime.h"
+#include "lua_module_storage.h"
 #include "lua_module_thread.h"
 #include "unity.h"
 
@@ -39,6 +40,8 @@ APP_TEST_EMBEDDED(ipc_foreground_progress_lua)
 APP_TEST_EMBEDDED(ipc_background_launcher_json)
 APP_TEST_EMBEDDED(ipc_background_main_lua)
 APP_TEST_EMBEDDED(app_project_example_lua)
+APP_TEST_EMBEDDED(app_data_lua)
+APP_TEST_EMBEDDED(data_contract_lua)
 
 typedef struct {
     const char *path;
@@ -54,6 +57,7 @@ static const app_test_file_t s_files[] = {
     APP_TEST_FILE("background/launcher.json", ipc_background_launcher_json),
     APP_TEST_FILE("background/main.lua", ipc_background_main_lua),
     APP_TEST_FILE(APP_TEST_EXAMPLE_FILE, app_project_example_lua),
+    APP_TEST_FILE("app_data.lua", app_data_lua),
 };
 
 typedef struct {
@@ -131,6 +135,8 @@ void claw_test_case_setup(void)
         .runtime = s_fixture.runtime
     }, &s_fixture.apps));
     TEST_ASSERT_EQUAL(ESP_OK, lua_module_runtime_register(s_fixture.runtime));
+    TEST_ASSERT_EQUAL(ESP_OK, lua_module_storage_register(s_fixture.runtime, NULL));
+    TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_add_package_path(s_fixture.runtime, root));
     TEST_ASSERT_EQUAL(ESP_OK, lua_module_thread_register(s_fixture.runtime));
     TEST_ASSERT_EQUAL(ESP_OK, lua_module_app_register(s_fixture.runtime, s_fixture.apps));
     TEST_ASSERT_EQUAL(ESP_OK, claw_lua_runtime_register_module(s_fixture.runtime, "json", claw_lua_json_open, NULL, NULL));
@@ -197,6 +203,33 @@ static void assert_result(const claw_app_command_source_t *source, const char *c
     bool found = strstr(value, fragment) != NULL;
     TEST_ASSERT_TRUE_MESSAGE(found, value);
     free(value);
+}
+
+TEST_CASE("App data follows the manifest across reinstalls and recovers interrupted saves", "[app][data]")
+{
+    const claw_lua_request_t request = {
+        .code = "local _, err = require('app_data').load(); return err.code",
+    };
+    assert_job_value(&request, &s_agent, "\"not_app\"");
+
+    static const char manifest[] = "{\"schema_version\":1,\"id\":\"data_test\",\"entry\":\"main.lua\"}";
+    const app_test_file_t entry = APP_TEST_FILE("main.lua", data_contract_lua);
+    const char *root = claw_test_runner_root();
+    char stage[APP_TEST_PATH_BYTES];
+    join_path(stage, root, "data_test");
+    for (int first = 1; first >= 0; --first) {
+        make_dir(root, "data_test");
+        write_file(stage, &(app_test_file_t) {
+            "launcher.json", (const uint8_t *)manifest, (const uint8_t *)manifest + strlen(manifest)
+        });
+        write_file(stage, &entry);
+        install_fixture("data_test", "data_test");
+        claw_lua_job_id_t job;
+        const char *args = first ? "{\"first\":true,\"app_id\":\"other\"}" : "{}";
+        TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_start(s_fixture.apps, "data_test", args, false, &s_launch, job));
+        assert_job_status(job, CLAW_LUA_JOB_DONE);
+        TEST_ASSERT_EQUAL(ESP_OK, claw_app_service_remove(s_fixture.apps, "data_test", NULL));
+    }
 }
 
 TEST_CASE("app commands follow manifest allowlists and reply to the sender", "[app][ipc]")

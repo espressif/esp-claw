@@ -13,7 +13,7 @@ Runtime Apps live in `<APPS_ROOT>/<app_id>/`; SYSTEM Apps are read-only. Use `sk
 
 1. In one batch, get `<APPS_ROOT>` with `lua_exec` `{"path":"{CUR_SKILL_DIR}/scripts/resolve_apps_root.lua","args":{}}` (stop on error) and activate any companion skill not yet loaded.
 2. If `<APPS_ROOT>/<app_id>/` exists and the user did not ask to update that id, ask whether to update it or use another id; write nothing until answered.
-3. Write the scripts first and `launcher.json` last:
+3. Plan what must survive a restart (see **App Data**). Write the scripts first and `launcher.json` last:
 
    ```json
    {"schema_version": 1, "id": "app_id", "display_name": "Name", "entry": "scripts/main.lua"}
@@ -26,6 +26,22 @@ Runtime Apps live in `<APPS_ROOT>/<app_id>/`; SYSTEM Apps are read-only. Use `sk
 For a UI, use `lvgl` for widgets, forms, settings, lists and scrolling, and `display` for games, animations, gauges, visualizations and camera overlays; a job owns the screen through one of them. For a widget UI with a custom-drawn area, let `lvgl` own the screen and show a `display.OffscreenCanvas` with `picture:set_pixels(canvas)`.
 
 Do not start a UI App unless the user asks to run/verify it; when started, check failures with `app.status(job_id)` and never cite errors or line numbers not returned by a tool.
+
+## App Data
+
+| Data | Where it belongs |
+| --- | --- |
+| Bundled assets | Read from the package. Never write user data there. |
+| UI objects, transient readings, hardware handles | RAM only. Stateless Apps need no data directory. |
+| Preferences, best scores, progress | Save only what matters next time. Treat `args` as temporary overrides. For small tables, see `app_data` in `builtin_lua_modules`. |
+| User originals and unfinished work | Keep photos, drawings and drafts as files. Save drafts separately from originals. Respect existing media folders and user-selected locations. |
+| Thumbnails, indexes and other caches | Keep separate, limit their size and make them safe to delete and rebuild. |
+
+For App-owned files use `app_data.dir()` or `storage.join_path(storage.get_root_dir(), "app_data", app.id())`. Create directories on demand. Store relative paths or stable IDs, not mount points.
+
+- **Save:** Use one writer per file. Save important changes promptly, batch frequent edits and keep I/O out of rendering. System cancellation can skip exit callbacks.
+- **Recover:** Distinguish missing data from a failed read. Never overwrite unreadable files with defaults. Check writes and close results; replace originals only after a successful temporary write. Report failures and keep unsaved work.
+- **Update or remove:** Preserve unknown fields and verify migrated data before retiring the old copy. Clearing caches, resetting preferences or removing the package must not delete user work.
 
 ## Remove
 

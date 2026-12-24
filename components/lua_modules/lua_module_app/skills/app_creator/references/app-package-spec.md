@@ -16,6 +16,7 @@ apps/
 
 - `launcher.json` and its referenced entry script are required.
 - An App owns every file in its package directory.
+- Never write user data to `launcher.json` or other package files. Data saved with `app_data` belongs to the App ID and survives package updates and removal.
 - Apps must not reference files owned by Skills or other Apps.
 - Firmware-provided Apps live in the read-only SYSTEM App root.
 - Runtime Apps live in the writable DATA App root.

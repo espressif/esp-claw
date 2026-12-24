@@ -6,6 +6,8 @@
 
 | Function | Purpose |
 | --- | --- |
+| `app.id()` | Return the current manifest ID (also in App workers), or `nil` outside an App. |
+| `require("app_data")` | Persist Lua tables outside the package. See [app_data](lib/app_data.md) for `load`, `save` and `dir`. |
 | `app.publish(id)` | Publish an existing package; return `{app_id=id}` or `nil, err`. |
 | `app.remove(id)` | Remove a runtime package. Each removal through `lua_exec` requires user confirmation. |
 | `app.install_staged(id)` | Install the current job's staged package and return its revision. |

@@ -1,6 +1,6 @@
 idf_component_register(
     SRCS "test_app_commands.c"
-    PRIV_REQUIRES claw_lua_runtime claw_test_runner lua_module_app lua_module_runtime lua_module_thread unity
+    PRIV_REQUIRES claw_lua_runtime claw_test_runner lua_module_app lua_module_runtime lua_module_storage lua_module_thread unity
     WHOLE_ARCHIVE
 )
 
@@ -14,3 +14,5 @@ foreach(file foreground/launcher.json foreground/main.lua foreground/progress.lu
 endforeach()
 # The package template in examples/ must stay publishable.
 target_add_binary_data(${COMPONENT_TARGET} "${COMPONENT_DIR}/../../../examples/app_project_example.lua" BINARY)
+target_add_binary_data(${COMPONENT_TARGET} "${COMPONENT_DIR}/../../../lib/app_data.lua" BINARY)
+target_add_binary_data(${COMPONENT_TARGET} "${COMPONENT_DIR}/lua/data_contract.lua" BINARY)

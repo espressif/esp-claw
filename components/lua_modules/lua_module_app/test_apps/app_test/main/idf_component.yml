@@ -3,5 +3,7 @@ dependencies:
     path: ../../..
   lua_module_runtime:
     path: ../../../../lua_module_runtime
+  lua_module_storage:
+    path: ../../../../lua_module_storage
   lua_module_thread:
     path: ../../../../lua_module_thread
