@@ -15,43 +15,54 @@ pub type DetachedToolFuture<'a> =
 pub type ToolResult<T> = Result<T, ToolInvokeError>;
 pub(crate) type DeliveryAck = Box<dyn FnOnce() + Send + 'static>;
 
-/// The two settlements produced by a dynamically detached tool.
-///
-/// The accepted output is returned to the current model turn. The completion
-/// future is transferred to the owning Agent runtime and may finish after that
-/// turn has ended.
+/// A tool that settles immediately during invocation or returns an acceptance
+/// receipt and transfers its remaining completion to the owning Agent runtime.
 pub struct DetachedTool {
-    accepted: ToolOutput,
-    completion: ToolCompletionFuture,
-    on_delivered: Option<DeliveryAck>,
+    kind: DetachedToolKind,
+}
+
+pub(crate) enum DetachedToolKind {
+    Completed(ToolOutput),
+    Running {
+        accepted: ToolOutput,
+        completion: ToolCompletionFuture,
+        on_delivered: Option<DeliveryAck>,
+    },
 }
 
 impl DetachedTool {
+    /// Return an accepted receipt and transfer `completion` to the Agent runtime.
     pub fn new(accepted: ToolOutput, completion: ToolCompletionFuture) -> Self {
         Self {
-            accepted,
-            completion,
-            on_delivered: None,
+            kind: DetachedToolKind::Running {
+                accepted,
+                completion,
+                on_delivered: None,
+            },
         }
     }
 
-    /// Register a callback invoked once when the completed output is delivered into context.
+    /// Return a final output immediately without scheduling a background completion.
+    pub fn completed(output: ToolOutput) -> Self {
+        Self {
+            kind: DetachedToolKind::Completed(output),
+        }
+    }
+
+    /// Register a callback invoked once when a background output enters context.
     pub fn with_on_delivered(mut self, on_delivered: impl FnOnce() + Send + 'static) -> Self {
-        self.on_delivered = Some(Box::new(on_delivered));
+        if let DetachedToolKind::Running {
+            on_delivered: ack, ..
+        } = &mut self.kind
+        {
+            *ack = Some(Box::new(on_delivered));
+        }
         self
     }
 
-    pub(crate) fn into_parts(self) -> (ToolOutput, ToolCompletionFuture, Option<DeliveryAck>) {
-        (self.accepted, self.completion, self.on_delivered)
+    pub(crate) fn into_kind(self) -> DetachedToolKind {
+        self.kind
     }
-}
-
-/// Framework-only execution configuration. It is never rendered into a tool's
-/// model-facing schema or usage text.
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct ToolConfig {
-    /// Return an acceptance receipt and move execution into the owning runtime.
-    pub detached: bool,
 }
 
 /// Host-assigned execution identity, separate from the model's call ID and arguments.
@@ -246,7 +257,6 @@ macro_rules! tool_metadata {
 #[derive(Clone)]
 pub struct Tool {
     inner: Arc<ToolInner>,
-    config: ToolConfig,
 }
 
 enum ToolInner {
@@ -259,31 +269,19 @@ impl Tool {
     pub fn from_sync(handler: impl SyncToolHandler + 'static) -> Self {
         Self {
             inner: Arc::new(ToolInner::Sync(Box::new(handler))),
-            config: ToolConfig::default(),
         }
     }
 
     pub fn from_async(handler: impl AsyncToolHandler + 'static) -> Self {
         Self {
             inner: Arc::new(ToolInner::Async(Box::new(handler))),
-            config: ToolConfig::default(),
         }
     }
 
     pub fn from_detached(handler: impl DetachedToolHandler + 'static) -> Self {
         Self {
             inner: Arc::new(ToolInner::Detached(Box::new(handler))),
-            config: ToolConfig::default(),
         }
-    }
-
-    pub fn with_config(mut self, config: ToolConfig) -> Self {
-        self.config = config;
-        self
-    }
-
-    pub fn config(&self) -> ToolConfig {
-        self.config
     }
 
     pub fn name(&self) -> &str {

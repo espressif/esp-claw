@@ -14,13 +14,13 @@ pub use claw_api::{BackendKind, ClawApiConfig};
 pub use claw_core::stream;
 pub use claw_core::{
     AgentApprovalError, AgentCreateError, AgentId, ApiPurpose, ApprovalResolverError,
-    BaseAgentError, ContextProviderError, InputRequestId, InputRequestKind, IterationEvent,
-    IterationId, IterationLoopError, Message, OpenSessionError, PermissionLevel, ReasoningEffort,
-    SessionCloseReason, SessionControl, SessionControlError, SessionCreateError,
+    BaseAgentError, ContextProviderError, InputMode, InputRequestId, InputRequestKind,
+    IterationEvent, IterationId, IterationLoopError, Message, OpenSessionError, PermissionLevel,
+    ReasoningEffort, SessionCloseReason, SessionControl, SessionControlError, SessionCreateError,
     SessionDeleteError, SessionError, SessionEvent, SessionEventError, SessionHistory,
     SessionHistoryError, SessionId, SessionInputError, SessionInputReceipt, SessionOperation,
     SessionPersistence, SessionStream, SessionTurnError, ToolCall, ToolCallId, ToolOutput,
-    TurnEvent, TurnEventError, TurnId, TurnOrigin,
+    ToolResultEvent, TurnEvent, TurnEventError, TurnId, TurnOrigin,
 };
 use claw_core::{AgentRuntime, AgentRuntimeBuildError};
 use claw_interface::http::StreamingHttp;
@@ -31,9 +31,10 @@ use claw_tool::{ToolRegistry, ToolRegistryError};
 /// Types needed to define tools accepted by [`AgentSystem::with_tool_groups`].
 pub mod tools {
     pub use claw_tool::{
-        tool_metadata, Action, AsyncToolHandler, Resource, RetryCount, RiskClass, SyncToolHandler,
-        Tool, ToolConfig, ToolError, ToolExecutionContext, ToolFuture, ToolGroup, ToolInvocation,
-        ToolInvokeError, ToolOutput, ToolResult, ToolSpec,
+        tool_metadata, Action, AsyncToolHandler, DetachedTool, DetachedToolFuture,
+        DetachedToolHandler, Resource, RetryCount, RiskClass, SyncToolHandler, Tool,
+        ToolCompletionFuture, ToolError, ToolExecutionContext, ToolFuture, ToolGroup,
+        ToolInvocation, ToolInvokeError, ToolOutput, ToolResult, ToolSpec,
     };
 }
 

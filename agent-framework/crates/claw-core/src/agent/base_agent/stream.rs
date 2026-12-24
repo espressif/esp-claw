@@ -10,7 +10,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use claw_api::ProviderUsage;
 use claw_api::ToolCall;
 use claw_memory::TurnError;
-use claw_tool::{ToolDetachHandle, ToolOutput};
+use claw_tool::ToolDetachHandle;
 use claw_utils::stream::StreamPart;
 use futures_core::Stream;
 use futures_lite::future;
@@ -78,7 +78,7 @@ pub(crate) enum AgentIterationEvent {
     #[cfg(feature = "cache_profile")]
     Usage(ProviderUsage),
     ToolStarted(ToolCall),
-    ToolResult(StreamPart<(ToolCall, ToolOutput)>),
+    ToolResult(StreamPart<crate::session::ToolResultEvent>),
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]

@@ -135,6 +135,17 @@ impl Drop for SessionOperation {
     }
 }
 
+/// Dispatch mode for a session input message.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum InputMode {
+    /// Queue behind any active turn without interrupting it.
+    Append,
+    /// Interrupt the active turn, then queue the message.
+    Interrupt,
+    /// Answer a pending input request inside the active turn.
+    Respond(InputRequestId),
+}
+
 pub(super) enum SessionCommand {
     Operation {
         lease: u64,
@@ -145,20 +156,9 @@ pub(super) enum SessionCommand {
         decision: Sender<bool>,
     },
     WithdrawOperation(Arc<()>),
-    Append {
-        lease: u64,
-        message: QueuedInput,
-        ack: Sender<Result<(), SessionControlError>>,
-    },
-    Respond {
-        lease: u64,
-        request: InputRequestId,
-        message: QueuedInput,
-        ack: Sender<Result<(), SessionControlError>>,
-    },
     Input {
         lease: u64,
-        request: Option<InputRequestId>,
+        mode: InputMode,
         message: QueuedInput,
         cancelled: Arc<AtomicBool>,
         ack: Sender<Result<(), SessionControlError>>,
@@ -236,13 +236,13 @@ impl SessionControl {
         Ok(QueuedInput { message, permit })
     }
 
-    /// Submit without waiting: respond to request, or interrupt then append a
-    /// new message in one actor command. The receipt reports actor acceptance,
-    /// not completion of the turn. All input APIs share the actor's quota.
+    /// Submit without waiting using the specified dispatch mode. The receipt
+    /// reports actor acceptance, not turn completion. All input APIs share the
+    /// actor's quota.
     pub fn try_input(
         &self,
         message: Message,
-        request: Option<InputRequestId>,
+        mode: InputMode,
     ) -> Result<SessionInputReceipt, SessionControlError> {
         let message = self.queue_input(message)?;
         let (ack, result) = async_channel::bounded(1);
@@ -250,7 +250,7 @@ impl SessionControl {
         self.commands
             .try_send(SessionCommand::Input {
                 lease: self.lease,
-                request,
+                mode,
                 message,
                 cancelled: Arc::clone(&cancelled),
                 ack,
@@ -259,16 +259,19 @@ impl SessionControl {
         Ok(SessionInputReceipt { result, cancelled })
     }
 
-    /// Append one message to this session's FIFO inbox.
-    ///
-    /// This resolves when the actor queues the message, not when its turn ends.
-    pub async fn append(&self, message: Message) -> Result<(), SessionControlError> {
+    async fn send_input(
+        &self,
+        message: Message,
+        mode: InputMode,
+    ) -> Result<(), SessionControlError> {
         let message = self.queue_input(message)?;
         let (ack, result) = async_channel::bounded(1);
         self.commands
-            .send(SessionCommand::Append {
+            .send(SessionCommand::Input {
                 lease: self.lease,
+                mode,
                 message,
+                cancelled: Arc::new(AtomicBool::new(false)),
                 ack,
             })
             .await
@@ -277,6 +280,13 @@ impl SessionControl {
             .recv()
             .await
             .unwrap_or(Err(SessionControlError::WorkerStopped))
+    }
+
+    /// Append one message to this session's FIFO inbox.
+    ///
+    /// This resolves when the actor queues the message, not when its turn ends.
+    pub async fn append(&self, message: Message) -> Result<(), SessionControlError> {
+        self.send_input(message, InputMode::Append).await
     }
 
     /// Respond to one input request inside the current turn.
@@ -289,21 +299,7 @@ impl SessionControl {
         request: InputRequestId,
         message: Message,
     ) -> Result<(), SessionControlError> {
-        let message = self.queue_input(message)?;
-        let (ack, result) = async_channel::bounded(1);
-        self.commands
-            .send(SessionCommand::Respond {
-                lease: self.lease,
-                request,
-                message,
-                ack,
-            })
-            .await
-            .map_err(|_| SessionControlError::WorkerStopped)?;
-        result
-            .recv()
-            .await
-            .unwrap_or(Err(SessionControlError::WorkerStopped))
+        self.send_input(message, InputMode::Respond(request)).await
     }
 
     /// Apply a new reasoning effort at the next Agent iteration boundary.
@@ -402,10 +398,16 @@ mod tests {
         let control = SessionControl::new(1, sender, Arc::clone(&budget));
         let clone = control.clone();
         for _ in 0..MAX_QUEUED_INPUTS {
-            control.try_input(Message::text("x"), None).unwrap();
+            control
+                .try_input(Message::text("x"), InputMode::Interrupt)
+                .unwrap();
         }
         assert!(matches!(
-            clone.try_input(Message::text("x"), None),
+            clone.try_input(Message::text("x"), InputMode::Interrupt),
+            Err(SessionControlError::InputCapacity)
+        ));
+        assert!(matches!(
+            clone.try_input(Message::text("x"), InputMode::Append),
             Err(SessionControlError::InputCapacity)
         ));
         assert_eq!(
@@ -419,7 +421,9 @@ mod tests {
             Err(SessionControlError::InputCapacity)
         );
         drop(commands.try_recv().unwrap());
-        clone.try_input(Message::text("released"), None).unwrap();
+        clone
+            .try_input(Message::text("released"), InputMode::Append)
+            .unwrap();
         drop(commands);
         drop(clone);
         drop(control);
@@ -439,10 +443,19 @@ mod tests {
         drop(permit);
         let (sender, commands) = async_channel::unbounded();
         let control = SessionControl::new(1, sender, Arc::clone(&budget));
-        let receipt = control.try_input(Message::text("cancel"), None).unwrap();
+        let receipt = control
+            .try_input(Message::text("cancel"), InputMode::Append)
+            .unwrap();
         assert_eq!(receipt.try_result(), None);
         receipt.cancel();
-        if let SessionCommand::Input { cancelled, ack, .. } = commands.try_recv().unwrap() {
+        if let SessionCommand::Input {
+            mode,
+            cancelled,
+            ack,
+            ..
+        } = commands.try_recv().unwrap()
+        {
+            assert_eq!(mode, InputMode::Append);
             assert!(cancelled.load(Ordering::Acquire));
             ack.try_send(Err(SessionControlError::InputCancelled))
                 .unwrap();
@@ -454,7 +467,7 @@ mod tests {
         assert_eq!(budget.count.load(Ordering::Acquire), 0);
         drop(commands);
         assert!(matches!(
-            control.try_input(Message::text("closed"), None),
+            control.try_input(Message::text("closed"), InputMode::Interrupt),
             Err(SessionControlError::WorkerStopped)
         ));
         assert_eq!(budget.bytes.load(Ordering::Acquire), 0);

@@ -10,10 +10,12 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use claw_agent::tools::{
-    AsyncToolHandler, Tool, ToolConfig, ToolFuture, ToolGroup, ToolInvocation, ToolOutput, ToolSpec,
+    AsyncToolHandler, DetachedTool, DetachedToolFuture, DetachedToolHandler, Tool, ToolFuture,
+    ToolGroup, ToolInvocation, ToolOutput, ToolSpec,
 };
 use claw_agent::{
-    stream::StreamPart, IterationEvent, Message, SessionEvent, TurnEvent, TurnId, TurnOrigin,
+    stream::StreamPart, IterationEvent, Message, SessionEvent, ToolResultEvent, TurnEvent, TurnId,
+    TurnOrigin,
 };
 use claw_interface::{
     BlockingHttpAdapter, DiskFs, ImmediateTimer, SharedScriptHttp, StdThread, TokioExecutor,
@@ -82,12 +84,11 @@ fn detached_completion_opens_a_tool_call_turn_after_the_root_becomes_idle() {
             "background",
             true,
             [
-                Tool::from_async(BackgroundTool {
+                Tool::from_detached(BackgroundTool {
                     gate: Arc::clone(&gate),
                     expected_turn: 1,
                     name: "background_tool",
-                })
-                .with_config(ToolConfig { detached: true }),
+                }),
                 Tool::from_async(BackgroundTool {
                     gate: Arc::clone(&foreground),
                     expected_turn: 2,
@@ -113,6 +114,12 @@ fn detached_completion_opens_a_tool_call_turn_after_the_root_becomes_idle() {
         matches!(origin, TurnOrigin::User)
     });
     assert_eq!(outputs(&first), vec!["background accepted"]);
+    assert!(first.iter().any(|event| matches!(
+        event,
+        SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolResult(
+            StreamPart::Delta(ToolResultEvent { call, background: true, .. })
+        ))) if call.name == "background_tool"
+    )));
     wait_until(&gate.started, "detached tool was not polled");
 
     block_on(control.append(Message::text("stay responsive"))).unwrap();
@@ -125,6 +132,12 @@ fn detached_completion_opens_a_tool_call_turn_after_the_root_becomes_idle() {
         matches!(origin, TurnOrigin::User)
     });
     assert_eq!(outputs(&second), vec!["foreground reply"]);
+    assert!(second.iter().any(|event| matches!(
+        event,
+        SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolResult(
+            StreamPart::Delta(ToolResultEvent { call, background: false, .. })
+        ))) if call.name == "foreground_tool"
+    )));
 
     let completed = drain_until_turn_ended(&mut events);
     assert_turn(&completed, TurnId(3), |origin| {
@@ -277,23 +290,57 @@ impl ToolSpec for BackgroundTool {
     }
 }
 
+impl DetachedToolHandler for BackgroundTool {
+    fn invoke<'a>(&'a self, call: &'a ToolInvocation) -> DetachedToolFuture<'a> {
+        assert_eq!(
+            call.host_context().expect("host identity").turn_id,
+            self.expected_turn
+        );
+        let gate = Arc::clone(&self.gate);
+        Box::pin(async move {
+            Ok(DetachedTool::new(
+                ToolOutput {
+                    content: "accepted".to_owned(),
+                    ok: true,
+                },
+                Box::pin(poll_fn(move |context| {
+                    gate.started.store(true, Ordering::SeqCst);
+                    if gate.released.load(Ordering::SeqCst) {
+                        gate.finished.store(true, Ordering::SeqCst);
+                        return Poll::Ready(Ok(ToolOutput {
+                            content: "background result".to_owned(),
+                            ok: true,
+                        }));
+                    }
+                    *gate
+                        .waker
+                        .lock()
+                        .unwrap_or_else(|poisoned| poisoned.into_inner()) =
+                        Some(context.waker().clone());
+                    Poll::Pending
+                })),
+            ))
+        })
+    }
+}
+
 impl AsyncToolHandler for BackgroundTool {
     fn invoke<'a>(&'a self, call: &'a ToolInvocation) -> ToolFuture<'a> {
         assert_eq!(
             call.host_context().expect("host identity").turn_id,
             self.expected_turn
         );
+        let gate = Arc::clone(&self.gate);
         Box::pin(poll_fn(move |context| {
-            self.gate.started.store(true, Ordering::SeqCst);
-            if self.gate.released.load(Ordering::SeqCst) {
-                self.gate.finished.store(true, Ordering::SeqCst);
+            gate.started.store(true, Ordering::SeqCst);
+            if gate.released.load(Ordering::SeqCst) {
+                gate.finished.store(true, Ordering::SeqCst);
                 return Poll::Ready(Ok(ToolOutput {
                     content: "background result".to_owned(),
                     ok: true,
                 }));
             }
-            *self
-                .gate
+            *gate
                 .waker
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner()) = Some(context.waker().clone());

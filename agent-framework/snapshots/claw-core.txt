@@ -48,6 +48,10 @@ pub claw_core::BaseAgentError::Iteration(claw_core::IterationLoopError)
 pub claw_core::BaseAgentError::MalformedAssistantMessage
 pub claw_core::BaseAgentError::StateInvariant
 pub claw_core::BaseAgentError::Transcript(claw_memory::transcript_store::TurnError)
+pub enum claw_core::InputMode
+pub claw_core::InputMode::Append
+pub claw_core::InputMode::Interrupt
+pub claw_core::InputMode::Respond(claw_core::InputRequestId)
 pub enum claw_core::InputRequestKind
 pub claw_core::InputRequestKind::OperationApproval
 pub claw_core::InputRequestKind::OperationApproval::tool_call: claw_api::types::ToolCall
@@ -60,7 +64,7 @@ pub claw_core::IterationEvent::Output(claw_utils::stream::StreamPart<alloc::stri
 pub claw_core::IterationEvent::Reasoning(claw_utils::stream::StreamPart<alloc::string::String>)
 pub claw_core::IterationEvent::Started
 pub claw_core::IterationEvent::Started::iteration: claw_core::IterationId
-pub claw_core::IterationEvent::ToolResult(claw_utils::stream::StreamPart<(claw_api::types::ToolCall, claw_tool::tool::ToolOutput)>)
+pub claw_core::IterationEvent::ToolResult(claw_utils::stream::StreamPart<claw_core::ToolResultEvent>)
 pub claw_core::IterationEvent::ToolStarted(claw_api::types::ToolCall)
 pub enum claw_core::IterationLoopError
 pub claw_core::IterationLoopError::ChatInit(claw_api::errors::ChatError)
@@ -227,7 +231,7 @@ pub fn claw_core::SessionControl::request_operation(&self, claw_core::AgentId, c
 pub async fn claw_core::SessionControl::respond(&self, claw_core::InputRequestId, claw_core::Message) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::set_permission_level(&self, claw_permission::level::PermissionLevel) -> core::result::Result<(), claw_core::SessionControlError>
 pub async fn claw_core::SessionControl::set_reasoning_effort(&self, claw_core::ReasoningEffort) -> core::result::Result<(), claw_core::SessionControlError>
-pub fn claw_core::SessionControl::try_input(&self, claw_core::Message, core::option::Option<claw_core::InputRequestId>) -> core::result::Result<claw_core::SessionInputReceipt, claw_core::SessionControlError>
+pub fn claw_core::SessionControl::try_input(&self, claw_core::Message, claw_core::InputMode) -> core::result::Result<claw_core::SessionInputReceipt, claw_core::SessionControlError>
 pub struct claw_core::SessionHistory
 pub claw_core::SessionHistory::active: bool
 pub claw_core::SessionHistory::messages: alloc::vec::Vec<serde_json::value::Value>
@@ -278,6 +282,10 @@ impl serde_core::ser::Serialize for claw_core::ToolCallId
 pub fn claw_core::ToolCallId::serialize<S: serde_core::ser::Serializer>(&self, S) -> core::result::Result<<S as serde_core::ser::Serializer>::Ok, <S as serde_core::ser::Serializer>::Error>
 impl<'de> serde_core::de::Deserialize<'de> for claw_core::ToolCallId
 pub fn claw_core::ToolCallId::deserialize<D: serde_core::de::Deserializer<'de>>(D) -> core::result::Result<Self, <D as serde_core::de::Deserializer>::Error>
+pub struct claw_core::ToolResultEvent
+pub claw_core::ToolResultEvent::background: bool
+pub claw_core::ToolResultEvent::call: claw_api::types::ToolCall
+pub claw_core::ToolResultEvent::output: claw_tool::tool::ToolOutput
 pub struct claw_core::TurnId(pub u32)
 impl claw_core::TurnId
 pub fn claw_core::TurnId::from_wire(&str) -> core::result::Result<Self, claw_utils::IdParseError>

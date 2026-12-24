@@ -108,6 +108,18 @@ pub enum TurnEvent {
     },
 }
 
+/// Structured result emitted when a tool finishes synchronously or is accepted
+/// for background execution.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct ToolResultEvent {
+    /// Original model-requested tool call.
+    pub call: ToolCall,
+    /// Model-facing tool output.
+    pub output: ToolOutput,
+    /// True when accepted for background execution and not completed yet.
+    pub background: bool,
+}
+
 /// An event scoped to one root Agent iteration.
 ///
 /// The three content streams are emitted in this order:
@@ -127,9 +139,9 @@ pub enum IterationEvent {
     Output(StreamPart<String>),
     /// An authorized tool dispatched for execution (before polling its handler).
     ToolStarted(ToolCall),
-    /// Completed tool executions. Each delta contains the original request and
-    /// its result; `End` means no more results will be emitted this iteration.
-    ToolResult(StreamPart<(ToolCall, ToolOutput)>),
+    /// Completed tool executions or accepted background receipts; `End` means
+    /// no more results will be emitted this iteration.
+    ToolResult(StreamPart<ToolResultEvent>),
     /// Provider token/cache counters for the completed LLM iteration.
     #[cfg(feature = "cache_profile")]
     Usage {

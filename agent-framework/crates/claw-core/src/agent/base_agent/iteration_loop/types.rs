@@ -1,12 +1,13 @@
 #[cfg(feature = "cache_profile")]
 use claw_api::ProviderUsage;
 use claw_api::{ChatError, ToolCall};
-use claw_tool::{ToolDetachHandle, ToolOutput, ToolSetError, ToolSetHandle};
+use claw_tool::{ToolDetachHandle, ToolSetError, ToolSetHandle};
 use claw_utils::stream::StreamPart;
 use serde_json::Value;
 use strum::IntoStaticStr;
 
 use super::{IterationId, ToolCallId};
+use crate::session::ToolResultEvent;
 
 /// Errors from one `IterationLoop::run` step.
 #[derive(Clone, Debug, IntoStaticStr, PartialEq, Eq, thiserror::Error)]
@@ -54,7 +55,7 @@ pub(crate) enum IterationEvent {
     /// allowing tool execution to begin.
     BeforeToolCalls(Vec<ToolCall>),
     ToolStarted(ToolCall),
-    ToolResult(StreamPart<(ToolCall, ToolOutput)>),
+    ToolResult(StreamPart<ToolResultEvent>),
 }
 
 /// One internal item produced by an [`super::IterationLoop`].

@@ -171,12 +171,18 @@ async fn main() -> anyhow::Result<()> {
                 StreamPart::Delta(text),
             ))) => println!("  [thinking] {text}"),
             SessionEvent::Turn(TurnEvent::Iteration(IterationEvent::ToolResult(
-                StreamPart::Delta((call, output)),
+                StreamPart::Delta(event),
             ))) => {
                 println!(
                     "  [tool] {}: {}",
-                    call.name,
-                    if output.ok { "ok" } else { "failed" }
+                    event.call.name,
+                    if event.background {
+                        "background"
+                    } else if event.output.ok {
+                        "ok"
+                    } else {
+                        "failed"
+                    }
                 )
             }
             SessionEvent::Turn(TurnEvent::Iteration(

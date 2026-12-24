@@ -8,6 +8,7 @@ pub use claw_agent::BackendKind
 pub use claw_agent::BaseAgentError
 pub use claw_agent::ClawApiConfig
 pub use claw_agent::ContextProviderError
+pub use claw_agent::InputMode
 pub use claw_agent::InputRequestId
 pub use claw_agent::InputRequestKind
 pub use claw_agent::IterationEvent
@@ -38,6 +39,7 @@ pub use claw_agent::ToolCall
 pub use claw_agent::ToolCallId
 pub use claw_agent::ToolGroup
 pub use claw_agent::ToolOutput
+pub use claw_agent::ToolResultEvent
 pub use claw_agent::TurnEvent
 pub use claw_agent::TurnEventError
 pub use claw_agent::TurnId
@@ -46,12 +48,15 @@ pub use claw_agent::stream
 pub mod claw_agent::tools
 pub use claw_agent::tools::Action
 pub use claw_agent::tools::AsyncToolHandler
+pub use claw_agent::tools::DetachedTool
+pub use claw_agent::tools::DetachedToolFuture
+pub use claw_agent::tools::DetachedToolHandler
 pub use claw_agent::tools::Resource
 pub use claw_agent::tools::RetryCount
 pub use claw_agent::tools::RiskClass
 pub use claw_agent::tools::SyncToolHandler
 pub use claw_agent::tools::Tool
-pub use claw_agent::tools::ToolConfig
+pub use claw_agent::tools::ToolCompletionFuture
 pub use claw_agent::tools::ToolError
 pub use claw_agent::tools::ToolExecutionContext
 pub use claw_agent::tools::ToolFuture
