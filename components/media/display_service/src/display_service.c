@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "display_service.h"
+#include "display_service_input.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -55,9 +56,6 @@ static const char *TAG = "display_service";
 #define DISPLAY_SERVICE_SCENE_OWNER_NAME_LEN DISPLAY_SERVICE_OWNER_NAME_LEN
 #define DISPLAY_SERVICE_TOUCH_OBSERVER_INDEX_MASK 0xffu
 #define DISPLAY_SERVICE_TOUCH_OBSERVER_GENERATION_MASK 0x00ffffffu
-#define DISPLAY_SERVICE_EXIT_GESTURE_EDGE_HEIGHT_PCT 3
-#define DISPLAY_SERVICE_EXIT_GESTURE_MIN_DY_PCT 30
-#define DISPLAY_SERVICE_EXIT_GESTURE_MAX_DX_PCT 15
 #define DISPLAY_SERVICE_RAW_STAGING_BYTES (32 * 1024)
 #define DISPLAY_SERVICE_RAW_STAGING_MIN_BYTES (4 * 1024)
 
@@ -133,12 +131,6 @@ struct display_service_session_t {
     display_service_session_exit_request_cb_t exit_request_cb;
     void *cleanup_user_ctx;
     char owner_name[DISPLAY_SERVICE_OWNER_NAME_LEN];
-    bool exit_gesture_tracking;
-    bool exit_gesture_cancelled;
-    bool exit_gesture_captured;
-    bool exit_request_sent;
-    int32_t exit_gesture_start_x;
-    int32_t exit_gesture_start_y;
 };
 
 typedef struct {
@@ -163,6 +155,7 @@ typedef struct {
     SemaphoreHandle_t dummy_mutex;
     const char *dummy_owner;
     display_service_touch_snapshot_t touch_snapshot;
+    display_service_input_t input;
     display_service_touch_observer_t touch_observers[DISPLAY_SERVICE_MAX_TOUCH_OBSERVERS];
     display_service_state_observer_cb_t state_observer_cb;
     void *state_observer_user_ctx;
@@ -323,14 +316,13 @@ static esp_err_t display_service_dummy_draw_blit(const char *owner, const displa
 static bool display_service_dummy_owner_matches(const char *owner);
 static bool display_service_session_valid_unlocked(display_service_session_handle_t session);
 
-static int32_t display_service_abs_i32(int32_t value)
+static void display_service_cancel_pointer_indevs_locked(void)
 {
-    return value < 0 ? -value : value;
-}
-
-static int32_t display_service_pct_ceil(int32_t value, int32_t pct)
-{
-    return (value * pct + 99) / 100;
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL; indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER) {
+            lv_indev_wait_release(indev);
+        }
+    }
 }
 
 static struct display_service_session_t *display_service_active_exclusive_session(void)
@@ -350,54 +342,6 @@ static struct display_service_session_t *display_service_active_exclusive_sessio
         }
     }
     return NULL;
-}
-
-static bool display_service_process_exit_gesture(struct display_service_session_t *session,
-                                                 const display_service_touch_snapshot_t *snapshot,
-                                                 int32_t display_width,
-                                                 int32_t display_height)
-{
-    if (!display_service_session_valid_unlocked(session) || snapshot == NULL || display_width <= 0 || display_height <= 0) {
-        return false;
-    }
-
-    int32_t edge_height = display_service_pct_ceil(display_height, DISPLAY_SERVICE_EXIT_GESTURE_EDGE_HEIGHT_PCT);
-    int32_t min_dy = display_service_pct_ceil(display_height, DISPLAY_SERVICE_EXIT_GESTURE_MIN_DY_PCT);
-    int32_t max_dx = display_service_pct_ceil(display_width, DISPLAY_SERVICE_EXIT_GESTURE_MAX_DX_PCT);
-    bool pressed = snapshot->count > 0;
-    int32_t x = pressed ? snapshot->points[0].x : 0;
-    int32_t y = pressed ? snapshot->points[0].y : 0;
-    if (pressed && !session->exit_gesture_tracking) {
-        session->exit_gesture_tracking = true;
-        session->exit_gesture_cancelled = false;
-        session->exit_gesture_captured = false;
-        session->exit_request_sent = false;
-        session->exit_gesture_start_x = x;
-        session->exit_gesture_start_y = y;
-    }
-    if (pressed && session->exit_gesture_tracking &&
-            display_service_abs_i32(x - session->exit_gesture_start_x) > max_dx) {
-        session->exit_gesture_cancelled = true;
-    }
-    if (pressed && session->exit_gesture_tracking &&
-            !session->exit_gesture_cancelled &&
-            session->exit_gesture_start_y >= display_height - edge_height &&
-            session->exit_gesture_start_y - y >= min_dy) {
-        session->exit_gesture_captured = true;
-    }
-
-    const bool captured = session->exit_gesture_captured;
-    if (captured && !session->exit_request_sent && session->exit_request_cb != NULL) {
-        session->exit_request_sent = true;
-        ESP_LOGI(TAG, "display shell exit gesture: owner=%s", session->owner_name);
-        session->exit_request_cb(session, session->cleanup_user_ctx);
-    }
-    if (!pressed) {
-        session->exit_gesture_tracking = false;
-        session->exit_gesture_cancelled = false;
-        session->exit_gesture_captured = false;
-    }
-    return captured;
 }
 
 static bool display_service_dummy_owner_matches(const char *owner)
@@ -585,6 +529,7 @@ static esp_err_t display_service_create_dummy_input_blocker_locked(void)
     lv_obj_clear_flag(s_display.dummy_input_blocker, LV_OBJ_FLAG_SCROLLABLE);
     /* Keep dummy draw touches from reaching the underlying LVGL UI. */
     lv_obj_add_flag(s_display.dummy_input_blocker, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_update_layout(s_display.dummy_input_blocker);
     return ESP_OK;
 }
 
@@ -765,26 +710,43 @@ static lv_display_t *display_service_register_adapter_display(const dev_display_
 
 static bool display_service_publish_touch_snapshot(const esp_lcd_touch_point_data_t *points, uint8_t count)
 {
-    display_service_touch_snapshot_t snapshot = {
+    display_service_touch_snapshot_t raw_snapshot = {
         .count = count < DISPLAY_SERVICE_TOUCH_MAX_POINTS ? count : DISPLAY_SERVICE_TOUCH_MAX_POINTS,
     };
 
-    for (uint8_t i = 0; i < snapshot.count; i++) {
-        snapshot.points[i].id = points[i].track_id;
-        snapshot.points[i].x = points[i].x;
-        snapshot.points[i].y = points[i].y;
+    for (uint8_t i = 0; i < raw_snapshot.count; i++) {
+        raw_snapshot.points[i].id = points[i].track_id;
+        raw_snapshot.points[i].x = points[i].x;
+        raw_snapshot.points[i].y = points[i].y;
     }
     struct display_service_session_t *session = display_service_active_exclusive_session();
     int32_t display_width = s_display.display != NULL ? lv_display_get_horizontal_resolution(s_display.display) : 0;
     int32_t display_height = s_display.display != NULL ? lv_display_get_vertical_resolution(s_display.display) : 0;
-    bool captured = display_service_process_exit_gesture(session, &snapshot, display_width, display_height);
-    if (captured) {
-        snapshot.count = 0;
+    bool exit_enabled = session != NULL && session->exit_request_cb != NULL;
+    display_service_input_result_t result = {0};
+    display_service_input_process(&s_display.input, exit_enabled, display_width, display_height,
+                                  &raw_snapshot, &result);
+    if (result.request_exit) {
+        /* Cancel any pressed app widget before LVGL sees the synthetic release frame. */
+        display_service_cancel_pointer_indevs_locked();
     }
 
-    s_display.touch_snapshot = snapshot;
+    s_display.touch_snapshot = result.snapshot;
     display_service_notify_touch_observers(&s_display.touch_snapshot);
-    return captured;
+    if (result.request_exit && display_service_session_valid_unlocked(session) &&
+            session->exit_request_cb != NULL) {
+        ESP_LOGI(TAG, "display shell exit gesture: owner=%s", session->owner_name);
+        session->exit_request_cb(session, session->cleanup_user_ctx);
+    }
+    return result.suppress_touch;
+}
+
+static void display_service_publish_touch_error(void)
+{
+    display_service_input_result_t result = {0};
+    display_service_input_on_sample_error(&s_display.input, &result);
+    s_display.touch_snapshot = result.snapshot;
+    display_service_notify_touch_observers(&s_display.touch_snapshot);
 }
 
 static esp_err_t display_service_touch_read_cb(esp_lcd_touch_handle_t tp,
@@ -806,7 +768,7 @@ static esp_err_t display_service_touch_read_cb(esp_lcd_touch_handle_t tp,
     }
     if (err != ESP_OK || *count > max_count) {
         ESP_LOGW(TAG, "touch sample failed: %s", esp_err_to_name(err != ESP_OK ? err : ESP_ERR_INVALID_SIZE));
-        (void)display_service_publish_touch_snapshot(NULL, 0);
+        display_service_publish_touch_error();
         return err != ESP_OK ? err : ESP_ERR_INVALID_SIZE;
     }
 
@@ -815,7 +777,7 @@ static esp_err_t display_service_touch_read_cb(esp_lcd_touch_handle_t tp,
             if (points[i].track_id == points[j].track_id) {
                 ESP_LOGW(TAG, "touch sample has duplicate track ID: %u", points[i].track_id);
                 *count = 0;
-                (void)display_service_publish_touch_snapshot(NULL, 0);
+                display_service_publish_touch_error();
                 return ESP_ERR_INVALID_STATE;
             }
         }
@@ -1005,6 +967,7 @@ void display_service_stop(void)
 #endif
     if (s_display.adapter_initialized && display_service_lock() == ESP_OK) {
         s_display.started = false;
+        display_service_input_reset(&s_display.input);
         display_service_delete_dummy_input_blocker_locked();
         display_service_clear_scene_locked();
         memset(s_display.clients, 0, sizeof(s_display.clients));
@@ -1054,6 +1017,7 @@ void display_service_stop(void)
     s_display.touch = NULL;
     memset(&s_display.info, 0, sizeof(s_display.info));
     memset(&s_display.touch_snapshot, 0, sizeof(s_display.touch_snapshot));
+    display_service_input_reset(&s_display.input);
     s_display.dummy_owner = NULL;
     memset(s_display.touch_observers, 0, sizeof(s_display.touch_observers));
     s_display.state_observer_cb = NULL;
@@ -1440,6 +1404,9 @@ static esp_err_t display_service_scene_acquire_ex(const display_service_scene_co
                 (config->owner_name && config->owner_name[0]) ? config->owner_name : "scene",
                 sizeof(s_display.scene_owner_name));
     }
+    if (acquired) {
+        display_service_input_on_exclusive_enter(&s_display.input);
+    }
     display_service_unlock();
     if (acquired) {
         display_service_notify_state_observer(DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_ENTERED);
@@ -1481,6 +1448,9 @@ static esp_err_t display_service_scene_release_internal(void *owner_ctx,
     ESP_RETURN_ON_ERROR(display_service_lock(), TAG, "lock failed");
     if (s_display.scene_owner == owner_ctx) {
         released = true;
+        if (display_service_input_on_exclusive_exit(&s_display.input)) {
+            display_service_cancel_pointer_indevs_locked();
+        }
         if ((s_display.scene_flags & DISPLAY_SERVICE_SCENE_FLAG_RESTORE_DEFAULT_ON_RELEASE) &&
                 s_display.default_screen != NULL) {
             lv_screen_load(s_display.default_screen);
@@ -1560,6 +1530,7 @@ static esp_err_t display_service_enter_dummy_draw(const char *owner)
     if (ret == ESP_OK) {
         s_display.dummy_owner = owner;
         s_display.dummy_draw_enabled = true;
+        display_service_input_on_exclusive_enter(&s_display.input);
         entered = true;
         ESP_LOGI(TAG, "dummy draw entered: owner=%s", owner);
     } else {
@@ -1603,6 +1574,9 @@ static esp_err_t display_service_exit_dummy_draw(const char *owner)
     if (ret != ESP_OK) {
         ESP_LOGW(TAG, "restore panel visibility failed: %s", esp_err_to_name(ret));
         ret = ESP_OK; /* Best effort: RAW ownership must still be released */
+    }
+    if (display_service_input_on_exclusive_exit(&s_display.input)) {
+        display_service_cancel_pointer_indevs_locked();
     }
     display_service_delete_dummy_input_blocker_locked();
     if (s_display.display != NULL) {

@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "display_service.h"
+#include "display_service_input.h"
 
 #include <stdbool.h>
 #include <stdint.h>
@@ -34,6 +35,7 @@ struct display_service_session_t {
     display_service_mode_t mode;
     uint32_t flags;
     display_service_session_cleanup_cb_t cleanup_cb;
+    display_service_session_exit_request_cb_t exit_request_cb;
     void *user_ctx;
     char owner_name[DISPLAY_SERVICE_OWNER_NAME_LEN];
 };
@@ -57,6 +59,7 @@ typedef struct {
     struct display_service_session_t *exclusive;
     struct display_service_session_t sessions[DISPLAY_SERVICE_MAX_SESSIONS];
     display_service_touch_snapshot_t touch_snapshot;
+    display_service_input_t input;
     display_service_touch_observer_t touch_observers[DISPLAY_SERVICE_MAX_TOUCH_OBSERVERS];
     display_service_touch_observer_handle_t last_observer_handle;
     display_service_state_observer_cb_t state_observer_cb;
@@ -122,25 +125,54 @@ static void display_service_flush_cb(lv_display_t *display, const lv_area_t *are
     lv_display_flush_ready(display);
 }
 
+static void display_service_cancel_pointer_indevs_locked(void)
+{
+    for (lv_indev_t *indev = lv_indev_get_next(NULL); indev != NULL; indev = lv_indev_get_next(indev)) {
+        if (lv_indev_get_type(indev) == LV_INDEV_TYPE_POINTER) {
+            lv_indev_wait_release(indev);
+        }
+    }
+}
+
 static void display_service_touch_read_cb(lv_indev_t *indev, lv_indev_data_t *data)
 {
     (void)indev;
-    display_service_touch_snapshot_t snapshot = {0};
+    display_service_touch_snapshot_t raw_snapshot = {0};
 
-    snapshot.count = display_service_port_read_touch(snapshot.points, DISPLAY_SERVICE_TOUCH_MAX_POINTS);
-    if (snapshot.count > DISPLAY_SERVICE_TOUCH_MAX_POINTS) {
-        snapshot.count = 0;
+    struct display_service_session_t *session = s_display.exclusive;
+    display_service_input_result_t result = {0};
+    raw_snapshot.count = display_service_port_read_touch(raw_snapshot.points, DISPLAY_SERVICE_TOUCH_MAX_POINTS);
+    if (raw_snapshot.count > DISPLAY_SERVICE_TOUCH_MAX_POINTS) {
+        display_service_input_on_sample_error(&s_display.input, &result);
+    } else {
+        int32_t display_width = s_display.display != NULL ? lv_display_get_horizontal_resolution(s_display.display) : 0;
+        int32_t display_height = s_display.display != NULL ? lv_display_get_vertical_resolution(s_display.display) : 0;
+        bool exit_enabled = session != NULL && session->exit_request_cb != NULL;
+        display_service_input_process(&s_display.input, exit_enabled, display_width, display_height,
+                                      &raw_snapshot, &result);
     }
-    s_display.touch_snapshot = snapshot;
+    if (result.request_exit) {
+        /* Cancel any pressed app widget before LVGL sees the synthetic release frame. */
+        display_service_cancel_pointer_indevs_locked();
+    }
+
+    s_display.touch_snapshot = result.snapshot;
     for (size_t i = 0; i < DISPLAY_SERVICE_MAX_TOUCH_OBSERVERS; i++) {
         if (s_display.touch_observers[i].cb) {
             s_display.touch_observers[i].cb(&s_display.touch_snapshot, s_display.touch_observers[i].user_ctx);
         }
     }
-    data->state = snapshot.count ? LV_INDEV_STATE_PRESSED : LV_INDEV_STATE_RELEASED;
-    if (snapshot.count) {
-        data->point.x = snapshot.points[0].x;
-        data->point.y = snapshot.points[0].y;
+    if (result.request_exit && session != NULL && session == s_display.exclusive &&
+            session->active && session->exit_request_cb != NULL) {
+        session->exit_request_cb(session, session->user_ctx);
+    }
+
+    if (!result.suppress_touch && result.snapshot.count > 0) {
+        data->state = LV_INDEV_STATE_PRESSED;
+        data->point.x = result.snapshot.points[0].x;
+        data->point.y = result.snapshot.points[0].y;
+    } else {
+        data->state = LV_INDEV_STATE_RELEASED;
     }
 }
 
@@ -159,6 +191,7 @@ static esp_err_t display_service_create_raw_input_blocker_locked(void)
     lv_obj_clear_flag(s_display.raw_input_blocker, LV_OBJ_FLAG_SCROLLABLE);
     // Keep RAW touches from reaching the underlying LVGL UI.
     lv_obj_add_flag(s_display.raw_input_blocker, LV_OBJ_FLAG_CLICKABLE);
+    lv_obj_update_layout(s_display.raw_input_blocker);
     return ESP_OK;
 }
 
@@ -307,11 +340,14 @@ esp_err_t display_service_open(const display_service_session_config_t *config, d
         }
     }
     *session = (struct display_service_session_t) {
-        .active = true, .mode = config->mode, .flags = config->flags, .cleanup_cb = config->cleanup_cb, .user_ctx = config->user_ctx,
+        .active = true, .mode = config->mode, .flags = config->flags,
+        .cleanup_cb = config->cleanup_cb, .exit_request_cb = config->exit_request_cb,
+        .user_ctx = config->user_ctx,
     };
     strlcpy(session->owner_name, config->owner_name, sizeof(session->owner_name));
     if (exclusive) {
         s_display.exclusive = session;
+        display_service_input_on_exclusive_enter(&s_display.input);
     }
     display_service_unlock();
     if (exclusive) {
@@ -333,6 +369,9 @@ esp_err_t display_service_close(display_service_session_handle_t session)
     }
     display_service_mode_t mode = session->mode;
     bool was_exclusive = s_display.exclusive == session;
+    if (was_exclusive && display_service_input_on_exclusive_exit(&s_display.input)) {
+        display_service_cancel_pointer_indevs_locked();
+    }
     if (mode == DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL) {
         if ((session->flags & DISPLAY_SERVICE_SESSION_FLAG_RESTORE_DEFAULT_ON_RELEASE) && s_display.default_screen) {
             lv_screen_load(s_display.default_screen);

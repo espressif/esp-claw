@@ -94,8 +94,11 @@ void claw_test_case_setup(void)
     claw_test_lua_begin(&config);
 }
 
+static void input_test_cleanup(void);
+
 void claw_test_case_teardown(void)
 {
+    input_test_cleanup();
     TEST_ASSERT_EQUAL(ESP_OK, claw_test_lua_end());
 }
 
@@ -383,4 +386,261 @@ TEST_CASE("display examples draw on the headless screen", "[display][example]")
         claw_test_lua_expect_file(demos[i], NULL, CLAW_LUA_JOB_DONE, NULL);
     }
     claw_test_lua_expect_file("display_capture.lua", NULL, CLAW_LUA_JOB_DONE, "image/jpeg");
+}
+
+#define DISPLAY_INPUT_TEST_BTN_X       120
+#define DISPLAY_INPUT_TEST_BTN_Y       80
+#define DISPLAY_INPUT_TEST_BTN_SIZE    80
+#define DISPLAY_INPUT_TEST_CENTER_X    160
+#define DISPLAY_INPUT_TEST_CENTER_Y    120
+#define DISPLAY_INPUT_TEST_BOTTOM_Y    236
+#define DISPLAY_INPUT_TEST_EDGE_BTN_Y  220
+#define DISPLAY_INPUT_TEST_EDGE_BTN_H  20
+
+typedef struct {
+    unsigned pressed_count;
+    unsigned clicked_count;
+    unsigned app_edge_clicked_count;
+    unsigned exit_requests;
+    unsigned observer_events;
+    uint8_t last_observer_count;
+} display_input_test_ctx_t;
+
+typedef struct {
+    display_input_test_ctx_t ctx;
+    display_service_session_handle_t shared;
+    display_service_session_handle_t exclusive;
+    display_service_touch_observer_handle_t observer;
+    lv_obj_t *home_screen;
+    lv_obj_t *app_screen;
+    bool locked;
+} display_input_test_fixture_t;
+
+static display_input_test_fixture_t s_input_fixture;
+
+static void input_test_cleanup(void)
+{
+    if (!s_input_fixture.shared && !s_input_fixture.exclusive &&
+            s_input_fixture.observer == DISPLAY_SERVICE_TOUCH_OBSERVER_INVALID &&
+            !s_input_fixture.home_screen && !s_input_fixture.app_screen &&
+            !s_input_fixture.locked) {
+        display_test_raw_reset();
+        return;
+    }
+
+    if (s_input_fixture.shared && !s_input_fixture.locked && display_service_lock() == ESP_OK) {
+        s_input_fixture.locked = true;
+    }
+    if (s_input_fixture.exclusive) {
+        (void)display_service_close(s_input_fixture.exclusive);
+        s_input_fixture.exclusive = NULL;
+    }
+    if (s_input_fixture.locked) {
+        if (s_input_fixture.app_screen) {
+            lv_obj_delete(s_input_fixture.app_screen);
+            s_input_fixture.app_screen = NULL;
+        }
+        if (s_input_fixture.home_screen) {
+            display_service_set_default_screen_locked(NULL);
+            lv_obj_delete(s_input_fixture.home_screen);
+            s_input_fixture.home_screen = NULL;
+        }
+        display_service_unlock();
+        s_input_fixture.locked = false;
+    }
+    if (s_input_fixture.observer != DISPLAY_SERVICE_TOUCH_OBSERVER_INVALID) {
+        (void)display_service_remove_touch_observer(s_input_fixture.observer);
+        s_input_fixture.observer = DISPLAY_SERVICE_TOUCH_OBSERVER_INVALID;
+    }
+    if (s_input_fixture.shared) {
+        (void)display_service_close(s_input_fixture.shared);
+        s_input_fixture.shared = NULL;
+    }
+    memset(&s_input_fixture.ctx, 0, sizeof(s_input_fixture.ctx));
+    display_test_raw_reset();
+}
+
+static void input_test_btn_event_cb(lv_event_t *event)
+{
+    display_input_test_ctx_t *ctx = lv_event_get_user_data(event);
+    lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_PRESSED) {
+        ctx->pressed_count++;
+    } else if (code == LV_EVENT_CLICKED) {
+        ctx->clicked_count++;
+    }
+}
+
+static void input_test_edge_btn_event_cb(lv_event_t *event)
+{
+    display_input_test_ctx_t *ctx = lv_event_get_user_data(event);
+    if (lv_event_get_code(event) == LV_EVENT_CLICKED) {
+        ctx->app_edge_clicked_count++;
+    }
+}
+
+static void input_test_exit_cb(display_service_session_handle_t session, void *user_ctx)
+{
+    (void)session;
+    display_input_test_ctx_t *ctx = user_ctx;
+    ctx->exit_requests++;
+}
+
+static void input_test_touch_observer_cb(const display_service_touch_snapshot_t *snapshot, void *user_ctx)
+{
+    display_input_test_ctx_t *ctx = user_ctx;
+    ctx->observer_events++;
+    ctx->last_observer_count = snapshot->count;
+}
+
+static void input_test_step(lv_indev_t *indev, int32_t x, int32_t y, bool pressed)
+{
+    display_test_touch_set(x, y, pressed);
+    lv_indev_read(indev);
+}
+
+TEST_CASE("display input: exclusive exit drains active touch until release", "[display]")
+{
+    memset(&s_input_fixture, 0, sizeof(s_input_fixture));
+    s_input_fixture.observer = DISPLAY_SERVICE_TOUCH_OBSERVER_INVALID;
+    display_input_test_ctx_t *ctx = &s_input_fixture.ctx;
+
+    display_test_touch_enable(true);
+    display_test_touch_set(0, 0, false);
+
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_open(&(display_service_session_config_t) {
+        .owner_name = "input_test_home",
+        .mode = DISPLAY_SERVICE_MODE_SHARED_LVGL,
+    }, &s_input_fixture.shared));
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_add_touch_observer(input_test_touch_observer_cb, ctx,
+                                                                 &s_input_fixture.observer));
+
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_lock());
+    s_input_fixture.locked = true;
+    s_input_fixture.home_screen = lv_obj_create(NULL);
+    TEST_ASSERT_NOT_NULL(s_input_fixture.home_screen);
+    lv_obj_t *btn = lv_button_create(s_input_fixture.home_screen);
+    TEST_ASSERT_NOT_NULL(btn);
+    lv_obj_set_size(btn, DISPLAY_INPUT_TEST_BTN_SIZE, DISPLAY_INPUT_TEST_BTN_SIZE);
+    lv_obj_set_pos(btn, DISPLAY_INPUT_TEST_BTN_X, DISPLAY_INPUT_TEST_BTN_Y);
+    lv_obj_add_event_cb(btn, input_test_btn_event_cb, LV_EVENT_PRESSED, ctx);
+    lv_obj_add_event_cb(btn, input_test_btn_event_cb, LV_EVENT_CLICKED, ctx);
+    display_service_set_default_screen_locked(s_input_fixture.home_screen);
+    lv_screen_load(s_input_fixture.home_screen);
+    lv_obj_update_layout(s_input_fixture.home_screen);
+
+    lv_indev_t *indev = lv_indev_get_next(NULL);
+    TEST_ASSERT_NOT_NULL(indev);
+
+    /* Case 1: EXCLUSIVE_LVGL bottom swipe-up cancels bottom app button and drains release on home. */
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_open(&(display_service_session_config_t) {
+        .owner_name = "input_test_lvgl",
+        .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL,
+        .flags = DISPLAY_SERVICE_SESSION_FLAG_RESTORE_DEFAULT_ON_RELEASE,
+        .exit_request_cb = input_test_exit_cb,
+        .user_ctx = ctx,
+    }, &s_input_fixture.exclusive));
+    s_input_fixture.app_screen = lv_obj_create(NULL);
+    TEST_ASSERT_NOT_NULL(s_input_fixture.app_screen);
+    lv_obj_t *edge_btn = lv_button_create(s_input_fixture.app_screen);
+    TEST_ASSERT_NOT_NULL(edge_btn);
+    lv_obj_set_size(edge_btn, DISPLAY_INPUT_TEST_BTN_SIZE, DISPLAY_INPUT_TEST_EDGE_BTN_H);
+    lv_obj_set_pos(edge_btn, DISPLAY_INPUT_TEST_BTN_X, DISPLAY_INPUT_TEST_EDGE_BTN_Y);
+    lv_obj_add_event_cb(edge_btn, input_test_edge_btn_event_cb, LV_EVENT_CLICKED, ctx);
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_session_load_screen_locked(s_input_fixture.exclusive,
+                                                                         s_input_fixture.app_screen));
+    lv_obj_update_layout(s_input_fixture.app_screen);
+
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_BOTTOM_Y, true);
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    TEST_ASSERT_EQUAL(1, ctx->exit_requests);
+    TEST_ASSERT_EQUAL(0, ctx->last_observer_count);
+    TEST_ASSERT_EQUAL(0, ctx->app_edge_clicked_count);
+
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_close(s_input_fixture.exclusive));
+    s_input_fixture.exclusive = NULL;
+    lv_obj_delete(s_input_fixture.app_screen);
+    s_input_fixture.app_screen = NULL;
+
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, false);
+    TEST_ASSERT_EQUAL(0, ctx->pressed_count);
+    TEST_ASSERT_EQUAL(0, ctx->clicked_count);
+
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, false);
+    TEST_ASSERT_EQUAL(1, ctx->pressed_count);
+    TEST_ASSERT_EQUAL(1, ctx->clicked_count);
+
+    /* Case 2: EXCLUSIVE_RAW touch isolation and swipe-up exit release gating. */
+    ctx->pressed_count = 0;
+    ctx->clicked_count = 0;
+    ctx->exit_requests = 0;
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_open(&(display_service_session_config_t) {
+        .owner_name = "input_test_raw",
+        .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_RAW,
+        .exit_request_cb = input_test_exit_cb,
+        .user_ctx = ctx,
+    }, &s_input_fixture.exclusive));
+
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    TEST_ASSERT_EQUAL(1, ctx->last_observer_count);
+    TEST_ASSERT_EQUAL(0, ctx->pressed_count);
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, false);
+    TEST_ASSERT_EQUAL(0, ctx->clicked_count);
+
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_BOTTOM_Y, true);
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    TEST_ASSERT_EQUAL(1, ctx->exit_requests);
+    TEST_ASSERT_EQUAL(0, ctx->last_observer_count);
+
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_close(s_input_fixture.exclusive));
+    s_input_fixture.exclusive = NULL;
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, false);
+    TEST_ASSERT_EQUAL(0, ctx->pressed_count);
+    TEST_ASSERT_EQUAL(0, ctx->clicked_count);
+
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, false);
+    TEST_ASSERT_EQUAL(1, ctx->clicked_count);
+
+    /* Case 3: non-gesture close while pressed drains the touch without clicking home. */
+    ctx->pressed_count = 0;
+    ctx->clicked_count = 0;
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_open(&(display_service_session_config_t) {
+        .owner_name = "input_test_lvgl_mid",
+        .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL,
+        .flags = DISPLAY_SERVICE_SESSION_FLAG_RESTORE_DEFAULT_ON_RELEASE,
+    }, &s_input_fixture.exclusive));
+    s_input_fixture.app_screen = lv_obj_create(NULL);
+    TEST_ASSERT_NOT_NULL(s_input_fixture.app_screen);
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_session_load_screen_locked(s_input_fixture.exclusive,
+                                                                         s_input_fixture.app_screen));
+
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_close(s_input_fixture.exclusive));
+    s_input_fixture.exclusive = NULL;
+    lv_obj_delete(s_input_fixture.app_screen);
+    s_input_fixture.app_screen = NULL;
+
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, false);
+    TEST_ASSERT_EQUAL(0, ctx->pressed_count);
+    TEST_ASSERT_EQUAL(0, ctx->clicked_count);
+
+    /* Case 4: idle close keeps the very first tap on home active. */
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_open(&(display_service_session_config_t) {
+        .owner_name = "input_test_lvgl_idle",
+        .mode = DISPLAY_SERVICE_MODE_EXCLUSIVE_LVGL,
+        .flags = DISPLAY_SERVICE_SESSION_FLAG_RESTORE_DEFAULT_ON_RELEASE,
+    }, &s_input_fixture.exclusive));
+    TEST_ASSERT_EQUAL(ESP_OK, display_service_close(s_input_fixture.exclusive));
+    s_input_fixture.exclusive = NULL;
+
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, true);
+    input_test_step(indev, DISPLAY_INPUT_TEST_CENTER_X, DISPLAY_INPUT_TEST_CENTER_Y, false);
+    TEST_ASSERT_EQUAL(1, ctx->clicked_count);
+
+    input_test_cleanup();
 }
