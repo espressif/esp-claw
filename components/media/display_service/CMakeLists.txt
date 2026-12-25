@@ -4,10 +4,12 @@ if(IDF_TARGET STREQUAL "linux")
         SRCS
             "headless/display_service_headless.c"
             "headless/display_service_port_linux.c"
+            "src/display_service_input.c"
         INCLUDE_DIRS
             "include"
         PRIV_INCLUDE_DIRS
             "headless"
+            "src"
         REQUIRES
             lvgl
         PRIV_REQUIRES
@@ -16,7 +18,10 @@ if(IDF_TARGET STREQUAL "linux")
     return()
 endif()
 
-set(display_service_sources "src/display_service.c")
+set(display_service_sources
+    "src/display_service.c"
+    "src/display_service_input.c"
+)
 set(display_service_private_deps)
 if(CONFIG_DISPLAY_SERVICE_RAW_TE_SYNC)
     list(APPEND display_service_sources "src/display_service_raw_te.c")

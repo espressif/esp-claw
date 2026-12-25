@@ -12,8 +12,9 @@ idf_component_register(
     WHOLE_ARCHIVE
 )
 
-# RAW faults and switchable panel framebuffers cannot be produced by the headless service.
+# RAW faults, switchable panel framebuffers, and virtual touch cannot be produced by the linux port directly.
 foreach(symbol display_service_session_raw_blit display_service_session_raw_frame_acquire
-               display_service_session_raw_frame_submit)
+               display_service_session_raw_frame_submit display_service_port_get_info
+               display_service_port_read_touch)
     target_link_libraries(${COMPONENT_LIB} INTERFACE "-Wl,--wrap=${symbol}")
 endforeach()
