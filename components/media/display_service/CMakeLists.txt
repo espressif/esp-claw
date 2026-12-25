@@ -48,3 +48,4 @@ idf_component_register(
 # Temporary build-time workarounds for upstream display dependencies.
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/patch_ili9341_tx_error.cmake")
 include("${CMAKE_CURRENT_LIST_DIR}/cmake/patch_spi_lcd_tx_chunk.cmake")
+include("${CMAKE_CURRENT_LIST_DIR}/cmake/patch_lvgl_adapter_te_lock.cmake")
