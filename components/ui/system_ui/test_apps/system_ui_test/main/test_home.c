@@ -1087,7 +1087,21 @@ TEST_CASE("home layouts, composed poses, QR toggle, launcher swipe, display owne
     /* Without a loaded CJK font, Chinese falls back to English. */
     system_ui_home_apply_language_locked(&s_home, SYSTEM_UI_LANGUAGE_ZH_CN);
     TEST_ASSERT_EQUAL_STRING("Hotspot: ESP-Claw", lv_label_get_text(s_home.network_view.name));
+    TEST_ASSERT_EQUAL_STRING("WIFI OFF  |  AP ESP-Claw", lv_label_get_text(s_home.status_label));
+    /* Simulate a loaded CJK font to verify immediate localized date and status bar updates. */
+    s_fonts.font = (lv_font_t *)lv_font_get_default();
     system_ui_home_apply_language_locked(&s_home, SYSTEM_UI_LANGUAGE_EN);
+    system_ui_home_apply_language_locked(&s_home, SYSTEM_UI_LANGUAGE_ZH_CN);
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi 未连  |  热点 ESP-Claw", lv_label_get_text(s_home.status_label));
+    TEST_ASSERT_NOT_NULL(strstr(lv_label_get_text(s_home.date_label), "月"));
+    TEST_ASSERT_NOT_NULL(strstr(lv_label_get_text(s_home.date_label), "日"));
+    system_ui_network_snapshot_t sta_net = {.sta_connected = true};
+    system_ui_home_set_network_locked(&s_home, &sta_net);
+    TEST_ASSERT_EQUAL_STRING("Wi-Fi 已连", lv_label_get_text(s_home.status_label));
+    system_ui_home_apply_language_locked(&s_home, SYSTEM_UI_LANGUAGE_EN);
+    TEST_ASSERT_EQUAL_STRING("WIFI ON", lv_label_get_text(s_home.status_label));
+    TEST_ASSERT_NULL(strstr(lv_label_get_text(s_home.date_label), "月"));
+    s_fonts.font = NULL;
     system_ui_home_delete_locked(&s_home);
     system_ui_home_theme_release(&s_home.theme);
     lv_display_delete(display);

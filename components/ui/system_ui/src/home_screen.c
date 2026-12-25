@@ -18,7 +18,7 @@
 #define SYSTEM_UI_HOME_CLOCK_CENTER_PCT 45
 #define SYSTEM_UI_HOME_DATE_Y_PCT 56
 #define SYSTEM_UI_HOME_COMPACT_TIME_WIDTH 104
-#define SYSTEM_UI_HOME_COMPACT_DATE_WIDTH 168
+#define SYSTEM_UI_HOME_COMPACT_DATE_WIDTH 176
 #define SYSTEM_UI_HOME_COMPACT_CLOCK_HEIGHT 34
 #define SYSTEM_UI_HOME_INLINE_TIME_MIN_WIDTH 240
 #define SYSTEM_UI_HOME_INLINE_TIME_MAX_HEIGHT 320
@@ -102,12 +102,23 @@ static void update_clock_locked(system_ui_home_t *home)
     char time_text[16];
     char date_text[32];
 
+    bool zh = home_use_zh(home);
     if (now > 0 && localtime_r(&now, &tm_now)) {
         strftime(time_text, sizeof(time_text), "%H:%M", &tm_now);
-        strftime(date_text, sizeof(date_text), "%a, %d %b", &tm_now);
+        if (zh) {
+            static const char *const s_weekdays_zh[7] = {"周日", "周一", "周二", "周三", "周四", "周五", "周六"};
+            if (tm_now.tm_wday >= 0 && tm_now.tm_wday < 7) {
+                snprintf(date_text, sizeof(date_text), "%d月%d日 %s",
+                         tm_now.tm_mon + 1, tm_now.tm_mday, s_weekdays_zh[tm_now.tm_wday]);
+            } else {
+                snprintf(date_text, sizeof(date_text), "%d月%d日", tm_now.tm_mon + 1, tm_now.tm_mday);
+            }
+        } else {
+            strftime(date_text, sizeof(date_text), "%a, %d %b", &tm_now);
+        }
     } else {
         snprintf(time_text, sizeof(time_text), "--:--");
-        snprintf(date_text, sizeof(date_text), "---  --.--");
+        snprintf(date_text, sizeof(date_text), "%s", zh ? "--月--日" : "---  --.--");
     }
 
     set_label_text_if_changed(home->time_label, time_text);
@@ -178,15 +189,16 @@ void system_ui_home_update_status_locked(system_ui_home_t *home)
         set_label_text_if_changed(home->status_label, system_ui_home_theme_info(&home->theme)->name);
         return;
     }
+    bool zh = home_use_zh(home);
     char status[96];
     if (home->network.sta_connected && home->network.ap_ssid[0]) {
-        snprintf(status, sizeof(status), "WIFI ON  |  AP %s", home->network.ap_ssid);
+        snprintf(status, sizeof(status), zh ? "Wi-Fi 已连  |  热点 %s" : "WIFI ON  |  AP %s", home->network.ap_ssid);
     } else if (home->network.sta_connected) {
-        snprintf(status, sizeof(status), "WIFI ON");
+        snprintf(status, sizeof(status), "%s", zh ? "Wi-Fi 已连" : "WIFI ON");
     } else if (home->network.ap_ssid[0]) {
-        snprintf(status, sizeof(status), "WIFI OFF  |  AP %s", home->network.ap_ssid);
+        snprintf(status, sizeof(status), zh ? "Wi-Fi 未连  |  热点 %s" : "WIFI OFF  |  AP %s", home->network.ap_ssid);
     } else {
-        snprintf(status, sizeof(status), "WIFI OFF");
+        snprintf(status, sizeof(status), "%s", zh ? "Wi-Fi 未连" : "WIFI OFF");
     }
 
     if (home->status_label) {
@@ -678,6 +690,7 @@ void system_ui_home_apply_language_locked(system_ui_home_t *home, system_ui_lang
     }
     home->language = language;
     system_ui_home_update_status_locked(home);
+    update_clock_locked(home);
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
     system_ui_scene_view_refresh_language_locked(&home->scene_view, home_use_zh(home));
 #endif
