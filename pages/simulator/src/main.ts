@@ -1,7 +1,6 @@
 import './style.css'
-import { readSimulatorParams } from './params'
-import { buildWebUrl } from './repo-provider'
-import { inferLuaPeripherals, loadApp } from './app-loader'
+import { buildWebUrl, labOrigin, readSimulatorParams } from './params'
+import { appStorageRoot, inferLuaPeripherals, loadApp, loadLocalBundle } from './app-loader'
 import { RuntimeHost } from './runtime-host'
 import type { LoadedApp } from './types'
 
@@ -12,7 +11,8 @@ const appRoot = app
 let loadedApp: LoadedApp | null = null
 let runtime: RuntimeHost | null = null
 let runtimeReady = false
-let runtimeFailed = false
+let loadingApp = false
+let loadGeneration = 0
 let runtimeRunning = false
 let guideStepIndex = -1
 
@@ -72,6 +72,8 @@ function safeLocalScriptName(name: string): string {
 }
 
 async function createLocalApp(file: File): Promise<LoadedApp> {
+  if (/\.espbundle$/i.test(file.name)) return loadLocalBundle(file)
+  if (!/\.lua$/i.test(file.name)) throw new Error('Choose a .lua or .espbundle file.')
   const name = safeLocalScriptName(file.name)
   const localAppId = name.replace(/\.lua$/i, '').replace(/[^A-Za-z0-9_-]/g, '_').slice(0, 63) || 'local_script'
   const content = new Uint8Array(await file.arrayBuffer())
@@ -80,12 +82,6 @@ async function createLocalApp(file: File): Promise<LoadedApp> {
   const files = [{ path: entry, content, text }]
 
   return {
-    params: {
-      repo: 'local',
-      ref: 'local',
-      app: 'local/launcher.json',
-    },
-    rootPath: 'local',
     manifest: {
       schema_version: 1,
       id: localAppId,
@@ -94,7 +90,7 @@ async function createLocalApp(file: File): Promise<LoadedApp> {
     },
     files,
     entry,
-    virtualRoot: `/apps/local_${Date.now()}`,
+    virtualRoot: appStorageRoot(localAppId),
     peripherals: inferLuaPeripherals(files),
     capabilityMocks: {},
     simulatorMocks: {},
@@ -105,7 +101,7 @@ function renderShell(): HTMLIFrameElement {
   appRoot.innerHTML = `
     <div class="sim-page">
       <header class="site-header">
-        <a class="brand" href="https://skills-lab.esp-claw.com/" target="_blank" rel="noreferrer">
+        <a class="brand" href="${escapeHtml(labOrigin)}/" target="_blank" rel="noreferrer">
           <img class="brand-logo" src="./logo.svg" alt="ESP-Claw" />
           <span class="brand-divider">|</span>
           <span>
@@ -115,9 +111,9 @@ function renderShell(): HTMLIFrameElement {
         </a>
         <div class="header-actions">
           <button id="guideButton" class="btn-secondary" type="button">Guide</button>
-          <button id="localUploadButton" class="btn-secondary" type="button">Simulate Local Script</button>
-          <a id="sourceLink" class="btn-secondary" href="#" target="_blank" rel="noreferrer">launcher.json</a>
-          <input id="localUpload" class="file-input" type="file" accept=".lua,text/x-lua,text/plain" />
+          <button id="localUploadButton" class="btn-secondary" type="button">Open Local App</button>
+          <a id="sourceLink" class="btn-secondary is-hidden" href="#" target="_blank" rel="noreferrer">View on Skills Lab</a>
+          <input id="localUpload" class="file-input" type="file" accept=".lua,.espbundle" />
         </div>
       </header>
 
@@ -275,8 +271,8 @@ function setRunning(isRunning: boolean): void {
   const applyResolutionButton = document.querySelector<HTMLButtonElement>('#applyResolution')
   const widthInput = document.querySelector<HTMLInputElement>('#displayWidth')
   const heightInput = document.querySelector<HTMLInputElement>('#displayHeight')
-  const canRun = Boolean(!isRunning && loadedApp && runtimeReady)
-  const isPreparing = !isRunning && !runtimeFailed && !canRun
+  const canRun = Boolean(!isRunning && !loadingApp && loadedApp && runtimeReady)
+  const isPreparing = !isRunning && loadingApp
   runButton?.toggleAttribute('disabled', !canRun)
   previewRunButton?.toggleAttribute('hidden', !canRun)
   previewLoading?.toggleAttribute('hidden', !isPreparing)
@@ -422,9 +418,9 @@ function openGuide(): void {
 }
 
 function renderLocalPrompt(): void {
-  document.querySelector<HTMLHeadingElement>('#appName')!.textContent = 'Local Lua Script'
+  document.querySelector<HTMLHeadingElement>('#appName')!.textContent = 'Local App'
   document.querySelector<HTMLParagraphElement>('#appDescription')!.textContent =
-    'Upload a Lua script from this computer and run it in the browser simulator.'
+    'Open an .espbundle App or a .lua script from this computer.'
   document.querySelector<HTMLElement>('#entryPath')!.textContent = '-'
   document.querySelector<HTMLElement>('#fileCount')!.textContent = '0'
   document.querySelector<HTMLElement>('#sourceName')!.textContent = 'local'
@@ -436,20 +432,22 @@ function renderLocalPrompt(): void {
 
 function renderApp(loaded: LoadedApp): void {
   document.querySelector<HTMLHeadingElement>('#appName')!.textContent = loaded.manifest.display_name || loaded.manifest.id
-  document.querySelector<HTMLParagraphElement>('#appDescription')!.textContent = Object.keys(loaded.simulatorMocks.capability ?? {}).length ? '示例数据 · Sample data' : 'ESP-Claw Lua App'
+  const description = loaded.manifest.catalog?.description
+  document.querySelector<HTMLParagraphElement>('#appDescription')!.textContent = Object.keys(loaded.capabilityMocks).length
+    ? '示例数据 · Sample data'
+    : typeof description === 'string' && description.trim() ? description : 'ESP-Claw Lua App'
   document.querySelector<HTMLElement>('#entryPath')!.textContent = loaded.entry
   document.querySelector<HTMLElement>('#fileCount')!.textContent = String(loaded.files.length)
 
   const sourceLink = document.querySelector<HTMLAnchorElement>('#sourceLink')!
-  if (loaded.params.repo === 'local') {
+  if (!loaded.source) {
     sourceLink.classList.add('is-hidden')
     sourceLink.removeAttribute('href')
   } else {
-    const sourceUrl = buildWebUrl(loaded.params, loaded.params.app)
     sourceLink.classList.remove('is-hidden')
-    sourceLink.href = sourceUrl
+    sourceLink.href = buildWebUrl(loaded.source)
   }
-  document.querySelector<HTMLElement>('#sourceName')!.textContent = loaded.params.repo
+  document.querySelector<HTMLElement>('#sourceName')!.textContent = loaded.source ? `Skills Lab · ${loaded.source.version}` : 'local'
 
   document.querySelector<HTMLElement>('#motionControls')!.hidden = !loaded.peripherals.includes('imu')
   const tagList = document.querySelector<HTMLDivElement>('#categoryTags')!
@@ -457,11 +455,11 @@ function renderApp(loaded: LoadedApp): void {
 }
 
 function runLoadedApp(): void {
-  if (!loadedApp || !runtimeReady || runtimeRunning) return
+  if (loadingApp || !loadedApp || !runtimeReady || runtimeRunning) return
   applyRequestedResolution()
-  runtime?.run(loadedApp)
   setRunning(true)
-  setStatus('Running in browser runtime.', 'running')
+  setStatus('Starting App...', 'loading')
+  runtime?.run(loadedApp)
 }
 
 async function main(): Promise<void> {
@@ -530,10 +528,9 @@ async function main(): Promise<void> {
     onLog: (message, kind) => appendLog(message, kind),
     onState: (state, detail) => {
       if (state === 'ready') {
-        runtimeFailed = false
         runtimeReady = true
         setRunning(false)
-        setStatus(loadedApp ? 'Runtime ready. Click Run to start.' : 'Runtime ready.', 'ready')
+        if (loadedApp && !loadingApp) setStatus('Runtime ready. Click Run to start.', 'ready')
       } else if (state === 'running') {
         setRunning(true)
         setStatus('Running in browser runtime.', 'running')
@@ -547,7 +544,6 @@ async function main(): Promise<void> {
           setStatus(`Runtime exited with code ${detail?.code ?? 1}.`, 'error')
         }
       } else if (state === 'error') {
-        runtimeFailed = true
         setRunning(false)
         setStatus('Runtime error. See log for details.', 'error')
       }
@@ -563,7 +559,7 @@ async function main(): Promise<void> {
   const clearLogButton = document.querySelector<HTMLButtonElement>('#clearLog')
   const guideButton = document.querySelector<HTMLButtonElement>('#guideButton')
   const guideOverlay = document.querySelector<HTMLElement>('#guideOverlay')
-  const localUploadButton = document.querySelector<HTMLButtonElement>('#localUploadButton')
+  const localUploadButton = document.querySelector<HTMLButtonElement>('#localUploadButton')!
   const localUpload = document.querySelector<HTMLInputElement>('#localUpload')
 
   runButton?.addEventListener('click', runLoadedApp)
@@ -603,21 +599,28 @@ async function main(): Promise<void> {
       advanceGuide()
     }
   })
-  localUploadButton?.addEventListener('click', () => localUpload?.click())
+  localUploadButton.addEventListener('click', () => localUpload?.click())
   localUpload?.addEventListener('change', async () => {
     const file = localUpload.files?.[0]
     localUpload.value = ''
     if (!file) return
+    const generation = ++loadGeneration
     try {
-      runtime?.stop()
-      setRunning(false)
-      loadedApp = await createLocalApp(file)
+      loadingApp = true
+      setRunning(runtimeRunning)
+      const next = await createLocalApp(file)
+      if (generation !== loadGeneration) return
+      loadingApp = false
+      loadedApp = next
       renderApp(loadedApp)
-      appendLog(`uploaded local script ${file.name}`)
-      setStatus('Local script loaded. Click Run to start.', 'ready')
-      setRunning(false)
-      runLoadedApp()
+      appendLog(`opened local file ${file.name}`)
+      if (runtimeRunning) runtime?.run(next)
+      else if (runtimeReady) runLoadedApp()
+      else setStatus('App loaded. Waiting for runtime...', 'ready')
     } catch (error) {
+      if (generation !== loadGeneration) return
+      loadingApp = false
+      setRunning(runtimeRunning)
       const message = error instanceof Error ? error.message : String(error)
       appendLog(message, 'error')
       setStatus(message, 'error')
@@ -627,31 +630,45 @@ async function main(): Promise<void> {
     const log = document.querySelector<HTMLOListElement>('#log')
     if (log) log.innerHTML = ''
   })
+  renderLocalPrompt()
+  localUploadButton.disabled = true
   try {
     appendLog('loading runtime')
     await runtime.load()
-    let params
-    try {
-      params = readSimulatorParams()
-    } catch (error) {
-      renderLocalPrompt()
-      appendLog('waiting for local script upload')
-      setStatus('Upload a local Lua script to run.', 'ready')
-      setRunning(false)
-      return
-    }
-    appendLog('loading App metadata')
-    loadedApp = await loadApp(params)
-    renderApp(loadedApp)
-    appendLog(`loaded ${loadedApp.files.length} files`)
-    setStatus(runtimeReady ? 'Runtime ready. Click Run to start.' : 'App loaded. Waiting for runtime...', 'ready')
-    setRunning(false)
   } catch (error) {
     const message = error instanceof Error ? error.message : String(error)
-    runtimeFailed = true
-    setRunning(false)
     appendLog(message, 'error')
     setStatus(message, 'error')
+    setRunning(false)
+    return
+  }
+  localUploadButton.disabled = false
+  const generation = ++loadGeneration
+  try {
+    const params = readSimulatorParams()
+    if (!params) {
+      setStatus('Open an .espbundle or .lua file to run.', 'ready')
+      return
+    }
+    loadingApp = true
+    setRunning(false)
+    setStatus('Loading App from Skills Lab...', 'loading')
+    const next = await loadApp(params)
+    if (generation !== loadGeneration) return
+    loadedApp = next
+    renderApp(next)
+    appendLog(`loaded ${next.files.length} files`)
+    setStatus(runtimeReady ? 'Runtime ready. Click Run to start.' : 'App loaded. Waiting for runtime...', 'ready')
+  } catch (error) {
+    if (generation !== loadGeneration) return
+    const message = error instanceof Error ? error.message : String(error)
+    appendLog(message, 'error')
+    setStatus(message, 'error')
+  } finally {
+    if (generation === loadGeneration) {
+      loadingApp = false
+      setRunning(false)
+    }
   }
 }
 

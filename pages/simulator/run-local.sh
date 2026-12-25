@@ -78,5 +78,5 @@ cd "$SCRIPT_DIR"
 pnpm install --frozen-lockfile
 SIMULATOR_BUILD_DIR="$BUILD_DIR" pnpm copy-runtime
 
-echo "Simulator: http://localhost:5173/?repo=skills-lab&ref=main&app=apps/flappybird/launcher.json"
+echo "Simulator: http://localhost:5173/"
 pnpm dev

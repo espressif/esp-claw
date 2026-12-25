@@ -1,22 +1,16 @@
 # ESP-Claw Web 模拟器
 
-用于在浏览器中运行独立的 Lua display/LVGL App。页面根据 URL 中的 `app` 参数加载 `launcher.json` 和 App 文件，并根据 Lua 模块使用情况推导外设。
+在浏览器中运行 Lua display/LVGL App。可从 Skills Lab v3 的项目列表或版本详情进入，也可在模拟器首页点击 **Open Local App** 打开本机的 `.espbundle` 或 `.lua` 文件。
 
 ## 本地运行
 
-依赖 Docker、Node.js 和 pnpm。在仓库根目录执行：
+安装 Docker、Node.js 24 和 pnpm 后，在仓库根目录执行：
 
 ```bash
 ./pages/simulator/run-local.sh
 ```
 
-浏览器访问：
-
-```text
-http://localhost:5173/?repo=skills-lab&ref=main&app=apps/flappybird/launcher.json
-```
-
-远程使用 VS Code 时转发 `5173` 端口。按 `Ctrl+C` 停止服务；编译缓存、运行时文件、前端依赖和 Docker 镜像会保留，以便下次增量构建。
+访问 <http://localhost:5173/>。远程使用 VS Code 时转发 5173 端口。按 Ctrl+C 停止服务，编译缓存、运行时文件、前端依赖和 Docker 镜像会保留。
 
 彻底清理模拟器依赖、构建输出和 Docker 镜像：
 
@@ -24,28 +18,14 @@ http://localhost:5173/?repo=skills-lab&ref=main&app=apps/flappybird/launcher.jso
 ./pages/simulator/run-local.sh --clean
 ```
 
-## App 数据约定
+## App 加载和运行
 
-`apps-data.json` 中每个 App 必须包含 `id`、`simulator: true` 和相对 App 目录的 `files` 数组。`VITE_SKILLS_LAB_WEB_BASE` 如需覆盖，必须指向 Skills Lab 站点根地址，例如：
+- Skills Lab v3 链接通过 `source=skills-lab-v3`、`project`、`version`、`version_id`、可选的 `runtime_id` 和 `metadata` 指定版本。模拟器从配置的站点获取版本详情，只运行已发布且启用模拟的 App。请从 Skills Lab 重新打开旧的 `?app=...` 链接所指的项目。
+- 模拟器使用版本详情中的 `bundle_url` 下载完整 ESPCLAW v1 包，检查长度和 SHA-256。链接中的 `bundle` 和 `manifest` 仅作提示，无需单独请求资源清单。加载后点击 **Run**。
+- 本地文件在浏览器内读取。独立 App 包根目录需要包含 `launcher.json`、指定的 Lua 入口及引用的图标。本地调试无需发布或设置 `catalog.simulator`。单个 Lua 文件可直接运行，含依赖的项目请使用完整包。
+- 两种来源的包都检查文件表、路径、CRC32 和启动清单。App 文件挂载到模拟器存储根目录的 `apps/<id>` 下。切换或重启会重新挂载包文件，`app_data` 按 ID 保存到当前页面的内存文件系统，刷新页面后清空。
+- `launcher.json.args` 传入 Lua 全局 `args`，`simulator/mock.json.args` 可覆盖同名顶层字段。`package.path` 仅包含入口脚本所在目录。HTTP mock 使用 `HTTP <status>\n<body>`，页面在配置能力 mock 时标注示例数据。
 
-```text
-VITE_SKILLS_LAB_WEB_BASE=https://skills-lab.esp-claw.com
-```
+## 构建与测试
 
-WASM 运行时实现和原生 Emscripten 构建方式见 [`tools/lua_lvgl_web_sim`](../../tools/lua_lvgl_web_sim/README.md)。
-
-文件地址为 `<rawBase>/apps/<id>/<file>`，索引地址为 `<rawBase>/apps-data.json`。未开放的 App 在加载阶段报错，Skill 不使用该协议。
-
-`launcher.json.args` 会传入 Lua 全局 `args`；`simulator/mock.json.args` 可覆盖同名顶层字段。与固件一致，引导脚本通过 JSON 模块解码参数，`package.path` 只包含实际入口目录。HTTP mock 使用 `HTTP <status>\n<body>`，页面在配置能力 mock 时标注示例数据。
-
-## 与本地 Skills Lab 联调
-
-Skills Lab 在 5173 启动时设置 `VITE_SIMULATOR_BASE_URL=http://localhost:5174/`，模拟器在本目录执行：
-
-```sh
-VITE_SKILLS_LAB_RAW_BASE=/lab/raw VITE_SKILLS_LAB_WEB_BASE=http://localhost:5173 pnpm dev --port 5174 --strictPort
-```
-
-Vite 会将 `/lab/raw` 代理到 `http://localhost:5173/raw`。生产环境使用两个域名时，raw 服务必须允许模拟器域名的 CORS 读取。
-
-手动编译后执行 `pnpm copy-runtime`，默认从 `build/lua_lvgl_web_sim` 复制；可用 `SIMULATOR_BUILD_DIR` 覆盖。不同容器挂载路径请使用独立 CMake 缓存。`pnpm test` 检查参数引导脚本，`pnpm build` 检查前端；修改 C 或 shell 后还需重建 WASM。
+WASM 运行时和原生 Emscripten 构建方式见 [运行时说明](../../tools/lua_lvgl_web_sim/README.md)。手动编译后在本目录执行 `pnpm copy-runtime`，默认从 `build/lua_lvgl_web_sim` 复制，可用 `SIMULATOR_BUILD_DIR` 覆盖。原生与 Docker 构建使用独立的 CMake 缓存目录。执行 `pnpm test` 和 `pnpm build` 验证前端。修改 C、运行时 Lua 或 HTML shell 后需重建并复制 WASM 运行时。

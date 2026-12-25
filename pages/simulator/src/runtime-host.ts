@@ -28,7 +28,7 @@ export class RuntimeHost {
   private pendingApp: LoadedApp | null = null
   private nextScreenshotId = 1
   private pendingScreenshots = new Map<string, PendingScreenshot>()
-  private runtimeUrl = './runtime/esp_claw_sim.html?embedded=1&v=display-1'
+  private runtimeUrl = './runtime/esp_claw_sim.html?embedded=1&v=bundle-1'
   private callbacks: RuntimeHostCallbacks
 
   constructor(iframe: HTMLIFrameElement, callbacks: RuntimeHostCallbacks = {}) {
@@ -154,17 +154,16 @@ export class RuntimeHost {
   }
 
   private postMountAndRun(app: LoadedApp): void {
-    const files = app.files.map((file) => ({
+    const files = app.files.map(file => ({
       path: `${app.virtualRoot}/${file.path}`,
-      text: file.text,
-      bytes: file.text !== undefined ? undefined : Array.from(file.content),
+      bytes: file.content,
     }))
-
     const bootstrap = '/__simulator__/launch.lua'
-    files.push({ path: bootstrap, text: buildAppBootstrap(app), bytes: undefined })
+    files.push({ path: bootstrap, bytes: new TextEncoder().encode(buildAppBootstrap(app)) })
     this.iframe.contentWindow?.postMessage(
       {
         type: 'esp-claw-sim:mountApp',
+        runAfterMount: true,
         app: {
           id: app.manifest.id,
           root: app.virtualRoot,
@@ -174,13 +173,6 @@ export class RuntimeHost {
           capabilityMocks: app.capabilityMocks,
           simulatorMocks: app.simulatorMocks,
         },
-      },
-      '*',
-    )
-    this.iframe.contentWindow?.postMessage(
-      {
-        type: 'esp-claw-sim:runApp',
-        path: bootstrap,
       },
       '*',
     )

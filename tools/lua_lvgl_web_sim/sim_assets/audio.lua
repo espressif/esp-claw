@@ -130,7 +130,7 @@ function M.player(opts)
         live(self); opts=options(opts)
         assert(opts.wait==nil or type(opts.wait)=="boolean","wait must be boolean")
         assert(not (opts.wait and opts.loop), "wait and loop are mutually exclusive")
-        local start_ms = opts.start_ms == nil and nil or number(opts.start_ms, nil, 0, 2147483647, true)
+        local start_ms = number(opts.start_ms, 0, 0, 2147483647, true)
         local ok, err=call("play",{id,path,{loop=opts.loop,position_ms=start_ms}})
         if not ok or not opts.wait then return ok,err end
         while true do
