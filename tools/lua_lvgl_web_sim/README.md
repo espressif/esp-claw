@@ -41,6 +41,11 @@ Stopping a run raises `execution cancelled` from module waits and Lua instructio
 Cooperative IPC workers run in the run's single Lua state, so they share its
 budget and `os.exit` in a worker ends the whole run.
 
+The embedded App Simulator mounts packages under `/storage/apps/<id>` and
+exposes `app.id()` and `runtime.context().script_path` for the running App.
+The firmware `app_data` library stores data by App ID in memory until the page
+is reloaded. Restarting or switching Apps replaces the mounted package files.
+
 ## Hardware mocks
 
 These APIs return simulated data and do not access physical devices:
@@ -54,6 +59,8 @@ These APIs return simulated data and do not access physical devices:
   `name()`, and `close()`. Reads return simulated acceleration
   (16384 LSB/g), zero gyro, browser elapsed microseconds in `sens_time`,
   and zero status/temperature. The page provides a tilt joystick (mouse, touch and arrow keys; release to center), shake, flip and reset controls. Read and name calls fail after closing.
+- `button.open({type="gpio", gpio=4})` returns a simulated handle supporting
+  `:is_pressed()` (always false) and `:close()`.
 - `button.on(handle, event, callback)` accepts a subscription, but no physical
   button events are generated. `button.dispatch()` returns zero, and
   `button.get_key_level(handle)` returns the inactive level.

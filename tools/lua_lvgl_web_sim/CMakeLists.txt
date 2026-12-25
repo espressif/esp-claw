@@ -152,10 +152,13 @@ set(ESP_CLAW_SIM_COMMON_LINK_FLAGS "-O3 --shell-file ${CMAKE_CURRENT_BINARY_DIR}
 set(ESP_CLAW_SIM_RUNTIME_ASSETS "--preload-file ${PROJECT_SOURCE_DIR}/sim_assets/fonts@/fonts --preload-file ${PROJECT_SOURCE_DIR}/sim_assets/audio.lua@/sim/audio.lua")
 set(ESP_CLAW_SIM_EMBED_ASSETS "--embed-file ${PROJECT_SOURCE_DIR}/sim_assets/fonts@/fonts --embed-file ${PROJECT_SOURCE_DIR}/sim_assets/audio.lua@/sim/audio.lua")
 string(APPEND ESP_CLAW_SIM_RUNTIME_ASSETS " --preload-file ${PROJECT_SOURCE_DIR}/sim_assets/ipc.lua@/sim/ipc.lua")
+set(APP_DATA_LIB "${ESP_CLAW_ROOT}/components/lua_modules/lua_module_app/lib/app_data.lua")
+string(APPEND ESP_CLAW_SIM_RUNTIME_ASSETS " --preload-file ${APP_DATA_LIB}@/system/scripts/builtin/lib/app_data.lua")
 string(APPEND ESP_CLAW_SIM_EMBED_ASSETS " --embed-file ${PROJECT_SOURCE_DIR}/sim_assets/ipc.lua@/sim/ipc.lua")
+string(APPEND ESP_CLAW_SIM_EMBED_ASSETS " --embed-file ${APP_DATA_LIB}@/system/scripts/builtin/lib/app_data.lua")
 
 function(configure_esp_claw_sim_target target_name)
-set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${PROJECT_SOURCE_DIR}/sim_assets/ipc.lua")
+set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${APP_DATA_LIB}" "${PROJECT_SOURCE_DIR}/sim_assets/ipc.lua")
 set_property(TARGET ${target_name} APPEND PROPERTY LINK_DEPENDS "${CMAKE_CURRENT_BINARY_DIR}/esp_claw_shell.html" "${PROJECT_SOURCE_DIR}/sim_assets/audio.lua")
 target_include_directories(${target_name} PRIVATE
     ${LUA_SRC_DIR}

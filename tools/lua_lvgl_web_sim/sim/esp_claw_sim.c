@@ -479,9 +479,38 @@ static int lua_button_dispatch(lua_State *L)
     return 1;
 }
 
+static int lua_button_is_pressed(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_pushboolean(L, 0);
+    return 1;
+}
+
+static int lua_button_open(lua_State *L)
+{
+    luaL_checktype(L, 1, LUA_TTABLE);
+    lua_settop(L, 1);
+    lua_getfield(L, 1, "type");
+    const char *type = luaL_checkstring(L, -1);
+    luaL_argcheck(L, strcmp(type, "gpio") == 0, 1, "only GPIO buttons are simulated");
+    lua_pop(L, 1);
+    lua_getfield(L, 1, "active_level");
+    lua_button_new(L);
+    lua_pushcfunction(L, lua_button_is_pressed);
+    lua_setfield(L, -2, "is_pressed");
+    lua_pushcfunction(L, lua_true_noop);
+    lua_setfield(L, -2, "close");
+    lua_newtable(L);
+    lua_pushcfunction(L, lua_true_noop);
+    lua_setfield(L, -2, "__close");
+    lua_setmetatable(L, -2);
+    return 1;
+}
+
 static int luaopen_button(lua_State *L)
 {
     static const luaL_Reg funcs[] = {
+        {"open", lua_button_open},
         {"new", lua_button_new},
         {"get_key_level", lua_button_get_key_level},
         {"on", lua_button_on},

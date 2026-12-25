@@ -1,94 +1,42 @@
-import type { RepoConfig, SimulatorParams } from './types'
+import { MAX_BUNDLE } from './bundle.ts'
+import { labOrigin } from './params.ts'
+import type { SimulatorParams } from './types.ts'
 
-const REPOS: Record<string, RepoConfig> = {
-  'skills-lab': {
-    id: 'skills-lab',
-    label: 'ESP-Claw Skills Lab',
-    rawBase: import.meta.env.VITE_SKILLS_LAB_RAW_BASE || 'https://skills-lab.esp-claw.com/raw',
-    webBase: import.meta.env.VITE_SKILLS_LAB_WEB_BASE || 'https://skills-lab.esp-claw.com',
-    kind: 'skillsLabRaw',
-  },
-}
-
-function normalizeBaseUrl(value: string): string {
-  return value.replace(/\/+$/, '')
-}
-
-function getSkillsLabSiteRoot(webBase: string): string {
-  const normalized = normalizeBaseUrl(webBase)
-  if (/\/(?:skill|app)$/i.test(normalized)) {
-    throw new Error(
-      'VITE_SKILLS_LAB_WEB_BASE must be the Skills Lab site root, for example https://skills-lab.esp-claw.com, not a detail route.',
-    )
+export async function downloadApp(source: SimulatorParams): Promise<{ bytes: Uint8Array, runtimeId: string }> {
+  if (!globalThis.crypto?.subtle) throw new Error('Skills Lab downloads require HTTPS or localhost for SHA-256 verification.')
+  const response = await fetch(source.metadata, { credentials: 'omit', cache: 'no-store', redirect: 'error' })
+  if (!response.ok) throw new Error(`Skills Lab metadata: HTTP ${response.status}`)
+  const info = await response.json()
+  if (info?.kind !== 'app' || info.status !== 'published' || info.simulator !== true) {
+    throw new Error('This version is not available for simulation.')
   }
-  return normalized
-}
-
-function buildSkillsLabAppUrl(webBase: string, appId: string): string {
-  return `${getSkillsLabSiteRoot(webBase)}/zh-cn/app/${encodeURIComponent(appId)}`
-}
-
-export function getRepoConfig(id: string): RepoConfig {
-  const config = REPOS[id]
-  if (!config) {
-    throw new Error(`unsupported repo: ${id}`)
+  if (info.project_id !== source.project || info.version !== source.version || info.version_id !== source.versionId ||
+      typeof info.runtime_id !== 'string' || !info.runtime_id || (source.runtimeId && info.runtime_id !== source.runtimeId)) {
+    throw new Error('Skills Lab version mismatch. Reopen the App from Skills Lab.')
   }
-  return config
-}
-
-export function buildRawUrl(params: SimulatorParams, relativePath: string): string {
-  const repo = getRepoConfig(params.repo)
-  const path = relativePath.replace(/^\/+/, '')
-  if (repo.kind === 'skillsLabRaw') {
-    const match = path.match(/^apps\/([^/]+)\/(.+)$/)
-    if (!match) {
-      throw new Error(`invalid Skills Lab path: ${path}`)
+  const size = info.bundle_size
+  if (!Number.isSafeInteger(size) || size <= 0 || size > MAX_BUNDLE || !/^[0-9a-f]{64}$/.test(info.sha256) ||
+      typeof info.bundle_url !== 'string') throw new Error('Invalid bundle metadata')
+  const url = new URL(info.bundle_url)
+  if (url.protocol !== 'https:' && url.origin !== labOrigin) throw new Error('Invalid bundle URL')
+  const bundle = await fetch(url, { credentials: 'omit' })
+  if (!bundle.ok || !bundle.body) throw new Error(`App download: HTTP ${bundle.status}`)
+  const bytes = new Uint8Array(size)
+  let offset = 0
+  const reader = bundle.body.getReader()
+  while (true) {
+    const { done, value } = await reader.read()
+    if (done) break
+    if (value.length > size - offset) {
+      await reader.cancel()
+      throw new Error('Bundle exceeds declared size')
     }
-    return `${repo.rawBase.replace(/\/+$/, '')}/apps/${encodeURIComponent(match[1])}/${match[2]}`
+    bytes.set(value, offset)
+    offset += value.length
   }
-  return `${repo.rawBase}/${encodeURIComponent(params.ref)}/${path}`
-}
-
-export function buildWebUrl(params: SimulatorParams, relativePath: string): string {
-  const repo = getRepoConfig(params.repo)
-  const path = relativePath.replace(/^\/+/, '')
-  if (repo.kind === 'skillsLabRaw') {
-    const match = path.match(/^apps\/([^/]+)\/(.+)$/)
-    const webBase = getSkillsLabSiteRoot(repo.webBase)
-    return match ? buildSkillsLabAppUrl(webBase, match[1]) : webBase
-  }
-  return `${normalizeBaseUrl(repo.webBase)}/${encodeURIComponent(params.ref)}/${path}`
-}
-
-export async function fetchText(params: SimulatorParams, relativePath: string): Promise<string> {
-  const url = buildRawUrl(params, relativePath)
-  const response = await fetch(url, { cache: 'no-cache' })
-  if (!response.ok) {
-    throw new Error(`failed to fetch ${relativePath}: HTTP ${response.status}`)
-  }
-  return response.text()
-}
-
-export async function fetchBinary(params: SimulatorParams, relativePath: string): Promise<Uint8Array> {
-  const url = buildRawUrl(params, relativePath)
-  const response = await fetch(url, { cache: 'no-cache' })
-  if (!response.ok) {
-    throw new Error(`failed to fetch ${relativePath}: HTTP ${response.status}`)
-  }
-  return new Uint8Array(await response.arrayBuffer())
-}
-
-export async function fetchAppFileList(params: SimulatorParams, appId: string): Promise<string[]> {
-  const repo = getRepoConfig(params.repo)
-  const response = await fetch(`${normalizeBaseUrl(repo.rawBase)}/apps-data.json`, { cache: 'no-cache' })
-  if (!response.ok) throw new Error(`failed to fetch App index: HTTP ${response.status}`)
-
-  const apps = await response.json() as unknown
-  if (!Array.isArray(apps)) throw new Error('App index must define an array')
-  const app = apps.find((item): item is { id: string; files: string[]; simulator?: boolean } => Boolean(item && typeof item === 'object' && (item as { id?: unknown }).id === appId))
-  if (!app || !Array.isArray(app.files) || app.files.some((file) => typeof file !== 'string')) {
-    throw new Error(`App file list not found: ${appId}`)
-  }
-  if (app.simulator !== true) throw new Error(`App ${appId} is not enabled for browser simulation`)
-  return app.files
+  if (offset !== size) throw new Error('Incomplete bundle download')
+  const digest = await crypto.subtle.digest('SHA-256', bytes)
+  const hex = Array.from(new Uint8Array(digest), b => b.toString(16).padStart(2, '0')).join('')
+  if (hex !== info.sha256) throw new Error('Bundle SHA-256 mismatch')
+  return { bytes, runtimeId: info.runtime_id }
 }

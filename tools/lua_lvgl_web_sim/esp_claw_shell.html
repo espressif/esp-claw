@@ -1055,12 +1055,30 @@
               return Module.ccall("esp_claw_sim_heap_used", "number", [], []);
             }
           };
+          // Only remove the last mounted package. App data lives outside this tree.
+          let mountedRoot = null;
+          const removePackage = (path) => {
+            const fs = Module.FS;
+            if (!fs.analyzePath(path).exists) return;
+            if (!fs.isDir(fs.lstat(path).mode)) {
+              fs.unlink(path);
+              return;
+            }
+            for (const name of fs.readdir(path)) {
+              if (name !== "." && name !== "..") removePackage(path + "/" + name);
+            }
+            fs.rmdir(path);
+          };
           window.addEventListener("message", async (event) => {
+            if (event.source !== window.parent || event.origin !== window.location.origin) return;
             const data = event.data || {};
             try {
               if (data.type === "esp-claw-sim:mountApp") {
                 if (activeRun) throw new Error("stop the running App before mounting files");
                 const app = data.app || {};
+                if (!/^\/storage\/apps\/[A-Za-z0-9_-]{1,63}$/.test(app.root)) throw new Error("invalid App root");
+                if (mountedRoot) removePackage(mountedRoot);
+                mountedRoot = app.root;
                 const files = Array.isArray(app.files) ? app.files : [];
                 for (const file of files) {
                   if (!file || !file.path) {
@@ -1068,7 +1086,7 @@
                   }
                   if (typeof file.text === "string") {
                     window.espClawSim.mountText(file.path, file.text);
-                  } else if (Array.isArray(file.bytes)) {
+                  } else if (file.bytes instanceof Uint8Array || Array.isArray(file.bytes)) {
                     window.espClawSim.mountBytes(file.path, file.bytes);
                   }
                 }
@@ -1084,6 +1102,7 @@
                   type: "esp-claw-sim:mounted",
                   id: app.id || "",
                 }, event.origin || "*");
+                if (data.runAfterMount) await window.espClawSim.runPath(app.entry, true);
               } else if (data.type === "esp-claw-sim:runApp") {
                 const path = normalizePath(data.path || "");
                 if (!path || path === "/") {

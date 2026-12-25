@@ -126,6 +126,10 @@ rejects(function() bus:device(0x68) end, "not supported")
 bus:close()
 
 -- 4. Documented mocks and firmware-aligned query APIs.
+do
+    local gpio <close> = assert(button.open({type = "gpio", gpio = 4, active_level = 1}))
+    assert(gpio:is_pressed() == false and button.get_key_level(gpio) == 0)
+end
 local btn = button.new(0, 0)
 assert(button.get_key_level(btn) == 1)
 assert(button.dispatch() == 0)
