@@ -3,14 +3,21 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "system_ui_private.h"
+#include "font_assets.h"
 
 #include <stdio.h>
 
 #include "esp_log.h"
 
-void system_ui_create_font_locked(const char *font_path, uint32_t font_size)
+void system_ui_fonts_init_locked(system_ui_fonts_t *fonts, uint32_t width, uint32_t height,
+                                 const char *font_path, uint32_t font_size)
 {
+    if (!fonts) {
+        return;
+    }
+    if (fonts->font || fonts->clock_font || fonts->launcher_font || fonts->asset.bytes) {
+        system_ui_fonts_deinit_locked(fonts);
+    }
 #if LV_USE_TINY_TTF
     int written;
     claw_utils_font_t asset = {0};
@@ -22,76 +29,126 @@ void system_ui_create_font_locked(const char *font_path, uint32_t font_size)
         font_size = SYSTEM_UI_DEFAULT_FONT_SIZE;
     }
 
-    written = snprintf(s_ui.font_path, sizeof(s_ui.font_path), "%s", font_path);
-    if (written <= 0 || (size_t)written >= sizeof(s_ui.font_path)) {
+    written = snprintf(fonts->path, sizeof(fonts->path), "%s", font_path);
+    if (written <= 0 || (size_t)written >= sizeof(fonts->path)) {
         ESP_LOGW(SYSTEM_UI_TAG, "ui font path too long");
         return;
     }
 
-    if (claw_utils_font_acquire(s_ui.font_path, CLAW_FONT_DATA_FIRST, &asset) != ESP_OK) {
-        ESP_LOGW(SYSTEM_UI_TAG, "ui font data load failed: %s", s_ui.font_path);
+    if (claw_utils_font_acquire(fonts->path, CLAW_FONT_DATA_FIRST, &asset) != ESP_OK) {
+        ESP_LOGW(SYSTEM_UI_TAG, "ui font data load failed: %s", fonts->path);
         return;
     }
 
-    s_ui.font = lv_tiny_ttf_create_data_ex(asset.bytes,
-                                           asset.size,
-                                           font_size,
-                                           LV_FONT_KERNING_NORMAL,
-                                           LV_TINY_TTF_CACHE_GLYPH_CNT);
-    if (!s_ui.font) {
+    fonts->font = lv_tiny_ttf_create_data_ex(asset.bytes,
+                                             asset.size,
+                                             font_size,
+                                             LV_FONT_KERNING_NORMAL,
+                                             LV_TINY_TTF_CACHE_GLYPH_CNT);
+    if (!fonts->font) {
         claw_utils_font_release(&asset);
-        ESP_LOGW(SYSTEM_UI_TAG, "ui font load failed: %s", s_ui.font_path);
+        ESP_LOGW(SYSTEM_UI_TAG, "ui font load failed: %s", fonts->path);
         return;
     }
-    uint32_t clock_font_size = (uint32_t)system_ui_clamp_i32(system_ui_short_side_from(s_ui.width, s_ui.height) * 22 / 100, 48, SYSTEM_UI_CLOCK_FONT_SIZE);
-    s_ui.clock_font = lv_tiny_ttf_create_data_ex(asset.bytes,
-                                                 asset.size,
-                                                 clock_font_size,
-                                                 LV_FONT_KERNING_NORMAL,
-                                                 LV_TINY_TTF_CACHE_GLYPH_CNT);
-    if (!s_ui.clock_font) {
-        ESP_LOGW(SYSTEM_UI_TAG, "ui clock font load failed: %s", s_ui.font_path);
+    uint32_t clock_font_size = (uint32_t)system_ui_clamp_i32(system_ui_short_side_from(width, height) * 22 / 100, 48, SYSTEM_UI_CLOCK_FONT_SIZE);
+    fonts->clock_font = lv_tiny_ttf_create_data_ex(asset.bytes,
+                                                   asset.size,
+                                                   clock_font_size,
+                                                   LV_FONT_KERNING_NORMAL,
+                                                   LV_TINY_TTF_CACHE_GLYPH_CNT);
+    if (!fonts->clock_font) {
+        ESP_LOGW(SYSTEM_UI_TAG, "ui clock font load failed: %s", fonts->path);
     }
-    uint32_t launcher_font_size = (uint32_t)system_ui_clamp_i32(system_ui_short_side_from(s_ui.width, s_ui.height) / 16, 14, 20);
-    s_ui.launcher_font = lv_tiny_ttf_create_data_ex(asset.bytes,
-                                                    asset.size,
-                                                    launcher_font_size,
-                                                    LV_FONT_KERNING_NORMAL,
-                                                    LV_TINY_TTF_CACHE_GLYPH_CNT);
-    if (!s_ui.launcher_font) {
-        ESP_LOGW(SYSTEM_UI_TAG, "ui launcher font load failed: %s", s_ui.font_path);
+    uint32_t launcher_font_size = (uint32_t)system_ui_clamp_i32(system_ui_short_side_from(width, height) / 16, 14, 20);
+    fonts->launcher_font = lv_tiny_ttf_create_data_ex(asset.bytes,
+                                                      asset.size,
+                                                      launcher_font_size,
+                                                      LV_FONT_KERNING_NORMAL,
+                                                      LV_TINY_TTF_CACHE_GLYPH_CNT);
+    if (!fonts->launcher_font) {
+        ESP_LOGW(SYSTEM_UI_TAG, "ui launcher font load failed: %s", fonts->path);
     }
-    s_ui.font_asset = asset;
-    lv_obj_set_style_text_font(lv_layer_top(), s_ui.font, 0);
+    fonts->asset = asset;
+    if (lv_display_get_default() != NULL) {
+        lv_obj_set_style_text_font(lv_layer_top(), fonts->font, 0);
+    }
     ESP_LOGI(SYSTEM_UI_TAG, "ui font loaded: %s, size=%lu",
-             s_ui.font_path, (unsigned long)font_size);
+             fonts->path, (unsigned long)font_size);
 #else
+    (void)width;
+    (void)height;
     (void)font_path;
     (void)font_size;
     ESP_LOGW(SYSTEM_UI_TAG, "ui font disabled: LVGL tiny_ttf file support is off");
 #endif
 }
 
-void system_ui_destroy_font_locked(void)
+void system_ui_fonts_deinit_locked(system_ui_fonts_t *fonts)
 {
+    if (!fonts) {
+        return;
+    }
     /* Clear the top-layer font override before destroying the font object to prevent UAF. */
-    if (s_ui.font && lv_display_get_default() != NULL) {
+    if (fonts->font && lv_display_get_default() != NULL) {
         lv_obj_remove_local_style_prop(lv_layer_top(), LV_STYLE_TEXT_FONT, 0);
     }
 #if LV_USE_TINY_TTF
-    if (s_ui.launcher_font) {
-        lv_tiny_ttf_destroy(s_ui.launcher_font);
-        s_ui.launcher_font = NULL;
+    if (fonts->launcher_font) {
+        lv_tiny_ttf_destroy(fonts->launcher_font);
+        fonts->launcher_font = NULL;
     }
-    if (s_ui.clock_font) {
-        lv_tiny_ttf_destroy(s_ui.clock_font);
-        s_ui.clock_font = NULL;
+    if (fonts->clock_font) {
+        lv_tiny_ttf_destroy(fonts->clock_font);
+        fonts->clock_font = NULL;
     }
-    if (s_ui.font) {
-        lv_tiny_ttf_destroy(s_ui.font);
-        s_ui.font = NULL;
+    if (fonts->font) {
+        lv_tiny_ttf_destroy(fonts->font);
+        fonts->font = NULL;
     }
 #endif
-    claw_utils_font_release(&s_ui.font_asset);
-    s_ui.font_path[0] = '\0';
+    claw_utils_font_release(&fonts->asset);
+    fonts->path[0] = '\0';
+}
+
+void system_ui_fonts_release_detached(system_ui_fonts_t *fonts)
+{
+    if (!fonts) {
+        return;
+    }
+    claw_utils_font_release(&fonts->asset);
+    memset(fonts, 0, sizeof(*fonts));
+}
+
+const lv_font_t *system_ui_fonts_body(const system_ui_fonts_t *fonts, bool small)
+{
+    if (fonts) {
+        if (small && fonts->launcher_font) {
+            return fonts->launcher_font;
+        }
+        if (fonts->font) {
+            return fonts->font;
+        }
+    }
+    return lv_font_get_default();
+}
+
+const lv_font_t *system_ui_fonts_clock(const system_ui_fonts_t *fonts)
+{
+    if (fonts && fonts->clock_font) {
+        return fonts->clock_font;
+    }
+    return system_ui_fonts_body(fonts, false);
+}
+
+const lv_font_t *system_ui_fonts_launcher(const system_ui_fonts_t *fonts)
+{
+    if (fonts && fonts->launcher_font) {
+        return fonts->launcher_font;
+    }
+    return system_ui_fonts_body(fonts, false);
+}
+
+bool system_ui_fonts_has_cjk(const system_ui_fonts_t *fonts)
+{
+    return fonts && fonts->font != NULL;
 }

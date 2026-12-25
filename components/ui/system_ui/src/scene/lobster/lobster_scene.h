@@ -33,7 +33,7 @@ typedef struct lobster_scene lobster_scene_t;
 lobster_scene_t *lobster_scene_create(void);
 void lobster_scene_destroy(lobster_scene_t *scene);
 /* Optional screen-independent A8 plane and head artwork are borrowed until replacement. */
-void lobster_scene_set_artwork(lobster_scene_t *scene, uint8_t *alpha, const uint8_t *attachment);
+void lobster_scene_set_artwork(lobster_scene_t *scene, uint8_t *alpha, const uint8_t *attachment, bool hide_antennae);
 bool lobster_scene_is_blinking(float seconds);
 bool lobster_scene_render(lobster_scene_t *scene, uint16_t *pixels, size_t count,
                           lobster_pose_t state, float seconds);

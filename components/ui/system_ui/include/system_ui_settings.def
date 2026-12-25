@@ -1,3 +1,3 @@
 // Component-owned fields: name, capacity, default, type, flags, choices, range.
-SETTINGS_FIELD(theme_id, SYSTEM_UI_THEME_ID_CAPACITY, SYSTEM_UI_THEME_ID_CLASSIC, SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(theme_id, SYSTEM_UI_THEME_ID_CAPACITY, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
 SETTINGS_FIELD(ui_language, 8, "en", SETTINGS_TEXT, 0, "zh-cn|en", 0, UINT32_MAX)

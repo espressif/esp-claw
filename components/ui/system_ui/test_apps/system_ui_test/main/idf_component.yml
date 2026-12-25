@@ -3,6 +3,8 @@ dependencies:
     path: ../../../../../runtime/app_registry
   display_service:
     path: ../../../../../media/display_service
+  settings:
+    path: ../../../../../foundation/settings
   espressif/libpng:
     version: ^1.6.59
     require: private

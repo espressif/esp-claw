@@ -1,3 +1,30 @@
+menu "System UI"
+
+config SYSTEM_UI_MONOCHROME
+    bool "Monochrome display panel"
+    default n
+    help
+        Disable color scene themes when the panel converts RGB565 frames to 1-bit output.
+
 config SYSTEM_UI_SCENE_SUPPORT
-    bool
-    default y if APP_SYSTEM_UI_ENABLE && SPIRAM && !APP_SYSTEM_UI_MONOCHROME && LV_DRAW_SW_SUPPORT_RGB565 && LV_DRAW_SW_SUPPORT_RGB565A8
+    bool "Enable animated scene home themes"
+    depends on SPIRAM && !SYSTEM_UI_MONOCHROME && LV_DRAW_SW_SUPPORT_RGB565 && LV_DRAW_SW_SUPPORT_RGB565A8
+    default y
+    help
+        Compile the animated character and packaged scene theme support.
+
+config SYSTEM_UI_DEFAULT_THEME_ID
+    string "Default System UI home theme ID"
+    depends on SYSTEM_UI_SCENE_SUPPORT
+    default "classic"
+    help
+        Built-in or packaged theme ID used when no saved theme preference exists.
+
+config SYSTEM_UI_DIAGNOSTIC_LOG
+    bool "Emit System UI animation diagnostic logs"
+    depends on SYSTEM_UI_SCENE_SUPPORT
+    default n
+    help
+        Log character pose transitions and presented frame rate samples.
+
+endmenu

@@ -34,7 +34,7 @@ Fields, defaults, capacities, and validation live per component in <LinkToSource
 | `web_search`, `http_policy` | Applies on the next call; in-flight calls keep their snapshot |
 | `scheduler`, `time_sync`, `mcp_server` | Starts or stops native services immediately at runtime |
 | `time` | Updates POSIX timezone and recalculates schedule triggers |
-| `system_ui` | With System UI enabled, all devices support `clock` (large clock). On displays that support scenes, you can also set `theme_id` to `classic` (default, animated lobster) or a scene package ID. Successful changes apply immediately and persist across reboots. If the runtime is down, changes are saved for the next boot. |
+| `system_ui` | With System UI enabled, all devices support `clock` (large clock). On displays that support scenes, you can also set `theme_id` to `classic` (animated lobster) or a scene package ID; an empty value (`""`, the default) follows the device default (`SYSTEM_UI_DEFAULT_THEME_ID` on scene-capable displays, `clock` otherwise). Successful changes apply immediately and persist across reboots. If the runtime is down, changes are saved for the next boot. |
 | `skills_lab` | Skills Lab sign-in state (access token is secret; clearing signs out immediately) |
 
 - When `image_gen`, `web_search`, or `http` Lua modules are excluded at build time, edits save as `saved` (inactive) until rebuilt with those modules enabled.
@@ -70,13 +70,13 @@ On supported touchscreens, **press and hold the center of the home screen** to a
 
 Ask the Agent “What desktop themes are installed?” or “Switch to the `reef` theme.” In Lua, load the system module with `local system = require("system")`. If `system.theme` is present, use `system.theme.list()` to enumerate themes, `system.theme.current()` to read the active ID, and `system.theme.apply(id)` to switch and save. Listing checks manifests and asset files; image decoding happens at switch time. Disabling any of the `system`, `image`, `storage` or `json` Lua modules omits `theme_creator` but does not affect switching via the web console or a long press.
 
-After configuring an image generation model, ask the Agent to “Design and apply a pixel art moonlit bay theme.” `theme_creator` generates a background, crops the center square, resizes it and installs a new package under `themes/` in DATA. Names are limited to 63 UTF-8 bytes. You can also specify a JPEG or PNG on the device without calling an image generation service. Both options keep the animated lobster and omit head attachments.
+After configuring an image generation model, ask the Agent to “Design and apply a pixel art moonlit bay theme.” `theme_creator` generates a background, crops the center square, resizes it and installs a new package under `themes/` in DATA. Names are limited to 63 UTF-8 bytes. You can also specify a JPEG or PNG on the device without calling an image generation service. Both options keep the animated lobster (AI generation produces only the square background), and accept optional `palette` colors and local transparent PNG paths for a head attachment or launcher header.
 
 Copy the Reef Glow example in `components/ui/system_ui/theme/fs_image/themes/reef/`. Rename the directory to `bay`, change `id` in `theme.json` to `bay`, then replace the wallpaper and name. The `scene` template keeps the idle breathing and activity animations. Optional attachments move with the character’s head.
 
-The home screen and all app grid pages share a full-color background that stays in place during swipes. Only app names have a translucent backdrop. Names use `text`, the page number uses `muted`, and app icons stay unchanged. The character and attachment appear only on the home screen. Animation pauses during swipes and resumes when the home screen settles into place. Switching themes keeps the current page open.
+The home screen and all app grid pages share a full-color background that stays in place during swipes. App names have a translucent backdrop, names use `text`, the page number uses `muted`, placeholder tiles without artwork and the long-press action menu use `surface` and `border`, an optional `launcher_header` decorates the top of each app page, and app icon artwork stays unchanged. The character and attachment appear only on the home screen. Animation pauses during swipes and resumes when the home screen settles into place. Switching themes keeps the current page open.
 
-Scene themes require at least 240 pixels on the shorter edge. The square artwork scales uniformly to cover the screen. The centered crop trims the top and bottom in landscape and the sides in portrait, so keep important details near the center. The character scales independently to fit the available space. The app grid adjusts its rows and columns to the display and font. In landscape, the status caption has a translucent backdrop.
+Scene themes require at least 240 pixels on the shorter edge. The square artwork scales uniformly to cover the screen. The centered crop trims the top and bottom in landscape and the sides in portrait, so keep important details near the center. The character scales independently to fit the available space. The app grid adjusts its rows and columns to the display and font.
 
 The RGB565 background cache is limited to 1.25 MiB per theme. If a full-screen cache exceeds this limit or cannot be allocated, the device keeps the 240×240 source and scales it at draw time. Swiping may be slower in this mode.
 
@@ -93,8 +93,8 @@ When you swipe between the home screen and the app grid, the device can use up t
 }
 ```
 
-- Use UTF-8 for `theme.json` (up to 4 KiB). IDs and PNG stems must match `[a-z0-9][a-z0-9_-]{0,30}`. The IDs `classic` and `clock` are reserved. Use `#RRGGBB` colors. `palette.background` defaults to black and sets both the color beneath the wallpaper and the translucent backing behind the network name and IP address. Choose `text` and `muted` colors that contrast with both the wallpaper and the backing.
-- Use a 240×240 RGB background and an optional 72×40 RGBA head attachment. Both are non-interlaced PNGs with 8 bits per channel, up to 256 KiB each, next to the manifest. The antennae are visible by default. To add an attachment, include `"head_attachment": "hat.png"` in `assets` and supply the image. `preview.jpg` is for preview only.
+- Use UTF-8 for `theme.json` (up to 4 KiB). IDs and PNG stems must match `[a-z0-9][a-z0-9_-]{0,30}`. The IDs `classic` and `clock` are reserved. Use high-contrast `#RRGGBB` colors. `palette.text` and `palette.muted` are required; optional `background` (default black, used behind the wallpaper, network text, and app labels), `surface` (placeholder tile and long-press menu fill, default `#161B22`), and `border` (placeholder tile and long-press menu border, default `#2A313C`) customize the app grid.
+- Use a 240×240 RGB background, an optional 72×40 RGBA `head_attachment`, and an optional 240×24 RGBA `launcher_header` decoration. All are non-interlaced PNGs with 8 bits per channel, up to 256 KiB each, next to the manifest. Add the asset field and image file to supply an attachment or launcher header. The optional top-level boolean `show_antennae` controls antennae visibility (when omitted, antennae are hidden if `head_attachment` is set and shown otherwise; when `true`, antennae are drawn beneath the attachment). `preview.jpg` is for preview only.
 - Create `themes/bay/` in the writable root of the web file manager. Upload the images first, then the manifest. Set `theme_id` to `bay` using the request above. No rebuild or flashing is needed. To reload an updated package, switch to `classic` and back.
 - SYSTEM takes precedence over DATA for matching IDs. A failed live switch keeps the current theme. A missing or corrupt package at boot falls back to `classic`. The saved theme ID is retained and its configuration status becomes `failed`. Restore the assets and submit the same ID to retry.
 
@@ -113,6 +113,9 @@ Set via `idf.py menuconfig` → `(Top)` → `App Config` and `IM Backends` (requ
 | Option | Purpose |
 | --- | --- |
 | `APP_SYSTEM_UI_ENABLE` | Enables the LVGL System UI (Launcher and status bar, available on LCD boards) |
+| `SYSTEM_UI_MONOCHROME` | Marks a panel as monochrome so `SYSTEM_UI_SCENE_SUPPORT` stays disabled (set in board defaults for 1-bit panels) |
+| `SYSTEM_UI_SCENE_SUPPORT` | Compiles animated character and packaged scene theme support (requires PSRAM, color RGB565/RGB565A8 rendering, and `!SYSTEM_UI_MONOCHROME`) |
+| `SYSTEM_UI_DEFAULT_THEME_ID` | Compile-time default scene theme ID (depends on `SYSTEM_UI_SCENE_SUPPORT`, defaults to `"classic"`, validated at CMake configure time) |
 | `APP_ENABLE_CLI`, `APP_EVENT_ROUTER`, `APP_SCHEDULER`, `APP_TIME_SYNC`, `APP_MCP_SERVER` | Toggle serial Console, Event Router, Scheduler, time sync, and MCP server |
 | `APP_MCP_DEVELOPMENT`, `APP_MCP_STACK_PSRAM` | Enable LAN MCP dev tools; place the 12 KiB MCP HTTP stack in PSRAM |
 | `APP_LUA_MODULE_*`, `APP_LUA_DRIVER_*` | Select Lua modules and hardware drivers compiled into firmware |

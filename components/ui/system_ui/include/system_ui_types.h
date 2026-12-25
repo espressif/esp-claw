@@ -104,7 +104,7 @@ typedef struct {
     uint32_t font_size;                             /*!< UI font size in pixels (0 uses default) */
     system_ui_agent_activity_cb_t get_agent_activity; /*!< Optional agent activity polling callback */
     void *agent_activity_ctx;                       /*!< User context passed to get_agent_activity */
-    const char *home_theme_id;                      /*!< Built-in or package ID borrowed during startup; NULL selects the display default */
+    const char *home_theme_id;                      /*!< Built-in or package ID borrowed during startup; NULL or empty selects the display default */
     esp_err_t home_theme_read_error;                /*!< Startup settings error to retain until the next successful apply */
     system_ui_theme_request_cb_t request_theme;     /*!< Optional asynchronous theme selection callback */
     void *theme_ctx;                                /*!< Context passed to request_theme */

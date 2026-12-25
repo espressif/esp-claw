@@ -3,7 +3,8 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
-#include "system_ui_private.h"
+#include "vibration_feedback.h"
+#include "system_ui.h"
 #include "esp_board_manager.h"
 #include "esp_board_manager_includes.h"
 

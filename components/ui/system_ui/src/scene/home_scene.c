@@ -24,8 +24,10 @@
 #define THEME_PNG_MAX (256 * 1024)
 #define THEME_PATH_CAPACITY 160
 #define THEME_VERSION 1
-#define THEME_RGB_CHANNELS 3
+#define THEME_RGB_CHANNELS 3U
+#define THEME_RGBA_CHANNELS 4U
 #define THEME_BACKGROUND_MAX_BYTES (1280U * 1024U)
+#define THEME_LAUNCHER_HEADER_MAX_BYTES (256U * 1024U)
 #define THEME_MANIFEST "theme.json"
 
 static const char *string_field(const cJSON *object, const char *key)
@@ -132,28 +134,129 @@ static void store_background_row(system_ui_home_theme_t *theme, unsigned y, cons
     }
 }
 
+typedef enum {
+    THEME_ASSET_BACKGROUND = 0,
+    THEME_ASSET_HEAD_ATTACHMENT,
+    THEME_ASSET_LAUNCHER_HEADER,
+} theme_asset_kind_t;
+
+typedef struct {
+    unsigned width;
+    unsigned height;
+    int color_type;
+    size_t row_bytes;
+} theme_asset_spec_t;
+
+static const theme_asset_spec_t s_asset_specs[] = {
+    [THEME_ASSET_BACKGROUND] = {
+        LOBSTER_BACKGROUND_SIDE, LOBSTER_BACKGROUND_SIDE, PNG_COLOR_TYPE_RGB,
+        LOBSTER_BACKGROUND_SIDE * THEME_RGB_CHANNELS,
+    },
+    [THEME_ASSET_HEAD_ATTACHMENT] = {
+        LOBSTER_ATTACHMENT_WIDTH, LOBSTER_ATTACHMENT_HEIGHT, PNG_COLOR_TYPE_RGBA, 0,
+    },
+    [THEME_ASSET_LAUNCHER_HEADER] = {
+        SYSTEM_UI_LAUNCHER_HEADER_WIDTH, SYSTEM_UI_LAUNCHER_HEADER_HEIGHT, PNG_COLOR_TYPE_RGBA,
+        SYSTEM_UI_LAUNCHER_HEADER_WIDTH * THEME_RGBA_CHANNELS,
+    },
+};
+
+typedef struct {
+    uint32_t panel_w;
+    uint32_t panel_h;
+    bool header_scaled;
+} theme_decode_ctx_t;
+
+static esp_err_t allocate_launcher_header(system_ui_home_theme_t *theme, uint32_t width, uint32_t height,
+                                          bool *out_scaled)
+{
+    const uint32_t caps = MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT;
+    uint32_t side = width > height ? width : height;
+    uint32_t scaled_h = (SYSTEM_UI_LAUNCHER_HEADER_HEIGHT * side + SYSTEM_UI_LAUNCHER_HEADER_WIDTH - 1U) /
+                        SYSTEM_UI_LAUNCHER_HEADER_WIDTH;
+    *out_scaled = false;
+    if (width > 0 && width <= UINT16_MAX / sizeof(uint16_t) && scaled_h > 0 && scaled_h <= UINT16_MAX &&
+            (uint64_t)width * scaled_h * (sizeof(uint16_t) + sizeof(uint8_t)) <= THEME_LAUNCHER_HEADER_MAX_BYTES) {
+        size_t bytes = (size_t)width * (size_t)scaled_h * (sizeof(uint16_t) + sizeof(uint8_t));
+        theme->launcher_header = heap_caps_malloc(bytes, caps);
+        if (theme->launcher_header) {
+            theme->launcher_header_width = (uint16_t)width;
+            theme->launcher_header_height = (uint16_t)scaled_h;
+            *out_scaled = true;
+            return ESP_OK;
+        }
+    }
+    // Retain the native header strip when a display-width cache exceeds the budget or fails allocation.
+    theme->launcher_header = heap_caps_malloc(SYSTEM_UI_LAUNCHER_HEADER_BYTES, caps);
+    theme->launcher_header_width = SYSTEM_UI_LAUNCHER_HEADER_WIDTH;
+    theme->launcher_header_height = SYSTEM_UI_LAUNCHER_HEADER_HEIGHT;
+    return theme->launcher_header ? ESP_OK : ESP_ERR_NO_MEM;
+}
+
+static void store_launcher_header_row(system_ui_home_theme_t *theme, unsigned y, const uint8_t *row,
+                                      const theme_decode_ctx_t *ctx)
+{
+    const uint32_t dst_w = theme->launcher_header_width;
+    const uint32_t dst_h = theme->launcher_header_height;
+    uint16_t *rgb_base = (uint16_t *)theme->launcher_header;
+    uint8_t *alpha_base = theme->launcher_header + (size_t)dst_w * (size_t)dst_h * sizeof(uint16_t);
+
+    if (!ctx || !ctx->header_scaled) {
+        for (uint32_t x = 0; x < dst_w; ++x) {
+            const uint8_t *px = row + x * THEME_RGBA_CHANNELS;
+            size_t idx = (size_t)y * dst_w + x;
+            rgb_base[idx] = lobster_rgb(px[0], px[1], px[2]);
+            alpha_base[idx] = px[3];
+        }
+        return;
+    }
+
+    // Match store_background_row() cover scaling so the header aligns with the wallpaper horizontally.
+    const uint32_t side = ctx->panel_w > ctx->panel_h ? ctx->panel_w : ctx->panel_h;
+    const uint32_t left = (side - dst_w) / 2U;
+    const uint32_t first = (y * side + SYSTEM_UI_LAUNCHER_HEADER_WIDTH - 1U) / SYSTEM_UI_LAUNCHER_HEADER_WIDTH;
+    const uint32_t end = ((y + 1U) * side + SYSTEM_UI_LAUNCHER_HEADER_WIDTH - 1U) / SYSTEM_UI_LAUNCHER_HEADER_WIDTH;
+    if (first == end || first >= dst_h) {
+        return;
+    }
+    uint16_t *dst_rgb = rgb_base + (size_t)first * dst_w;
+    uint8_t *dst_alpha = alpha_base + (size_t)first * dst_w;
+    for (uint32_t x = 0; x < dst_w; ++x) {
+        uint32_t column = (x + left) * SYSTEM_UI_LAUNCHER_HEADER_WIDTH / side;
+        const uint8_t *px = row + column * THEME_RGBA_CHANNELS;
+        dst_rgb[x] = lobster_rgb(px[0], px[1], px[2]);
+        dst_alpha[x] = px[3];
+    }
+    for (uint32_t i = first + 1U; i < end && i < dst_h; ++i) {
+        memcpy(dst_rgb + (size_t)(i - first) * dst_w, dst_rgb, (size_t)dst_w * sizeof(*dst_rgb));
+        memcpy(dst_alpha + (size_t)(i - first) * dst_w, dst_alpha, (size_t)dst_w * sizeof(*dst_alpha));
+    }
+}
+
 // Keep allocations in the caller so libpng's longjmp cannot bypass cleanup.
-static esp_err_t decode_png(FILE *file, png_structp png, png_infop info, uint8_t *row, bool attachment,
-                            system_ui_home_theme_t *theme)
+static esp_err_t decode_png(FILE *file, png_structp png, png_infop info, uint8_t *row, theme_asset_kind_t kind,
+                            system_ui_home_theme_t *theme, const theme_decode_ctx_t *ctx)
 {
     if (setjmp(png_jmpbuf(png))) {
         return ESP_ERR_INVALID_RESPONSE;
     }
-    unsigned width = attachment ? LOBSTER_ATTACHMENT_WIDTH : LOBSTER_BACKGROUND_SIDE;
-    unsigned height = attachment ? LOBSTER_ATTACHMENT_HEIGHT : LOBSTER_BACKGROUND_SIDE;
+    const theme_asset_spec_t *spec = &s_asset_specs[kind];
     png_init_io(png, file);
-    png_set_user_limits(png, width, height);
+    png_set_user_limits(png, spec->width, spec->height);
     png_set_crc_action(png, PNG_CRC_ERROR_QUIT, PNG_CRC_ERROR_QUIT);
     png_set_keep_unknown_chunks(png, PNG_HANDLE_CHUNK_NEVER, NULL, -1);
     png_read_info(png, info);
-    if (png_get_image_width(png, info) != width || png_get_image_height(png, info) != height ||
+    if (png_get_image_width(png, info) != spec->width || png_get_image_height(png, info) != spec->height ||
             png_get_bit_depth(png, info) != 8 || png_get_interlace_type(png, info) != PNG_INTERLACE_NONE ||
-            png_get_color_type(png, info) != (attachment ? PNG_COLOR_TYPE_RGBA : PNG_COLOR_TYPE_RGB)) {
+            png_get_color_type(png, info) != spec->color_type) {
         return ESP_ERR_INVALID_ARG;
     }
-    for (unsigned y = 0; y < height; ++y) {
-        if (attachment) {
-            png_read_row(png, theme->head_attachment + y * width * LOBSTER_ATTACHMENT_CHANNELS, NULL);
+    for (unsigned y = 0; y < spec->height; ++y) {
+        if (kind == THEME_ASSET_HEAD_ATTACHMENT) {
+            png_read_row(png, theme->head_attachment + y * spec->width * LOBSTER_ATTACHMENT_CHANNELS, NULL);
+        } else if (kind == THEME_ASSET_LAUNCHER_HEADER) {
+            png_read_row(png, row, NULL);
+            store_launcher_header_row(theme, y, row, ctx);
         } else {
             png_read_row(png, row, NULL);
             store_background_row(theme, y, row);
@@ -163,7 +266,8 @@ static esp_err_t decode_png(FILE *file, png_structp png, png_infop info, uint8_t
     return ESP_OK;
 }
 
-static esp_err_t load_png(const char *path, bool attachment, system_ui_home_theme_t *theme)
+static esp_err_t load_png(const char *path, theme_asset_kind_t kind, system_ui_home_theme_t *theme,
+                          const theme_decode_ctx_t *ctx)
 {
     FILE *file = fopen(path, "rb");
     if (!file) {
@@ -171,10 +275,11 @@ static esp_err_t load_png(const char *path, bool attachment, system_ui_home_them
     }
     png_structp png = png_create_read_struct(PNG_LIBPNG_VER_STRING, NULL, NULL, NULL);
     png_infop info = png ? png_create_info_struct(png) : NULL;
-    uint8_t *row = attachment ? NULL : malloc(LOBSTER_BACKGROUND_SIDE * THEME_RGB_CHANNELS);
+    size_t row_bytes = s_asset_specs[kind].row_bytes;
+    uint8_t *row = row_bytes ? malloc(row_bytes) : NULL;
     esp_err_t err = ESP_ERR_NO_MEM;
-    if (info && (attachment || row)) {
-        err = decode_png(file, png, info, row, attachment, theme);
+    if (info && (!row_bytes || row)) {
+        err = decode_png(file, png, info, row, kind, theme, ctx);
     }
     free(row);
     row = NULL;
@@ -183,9 +288,40 @@ static esp_err_t load_png(const char *path, bool attachment, system_ui_home_them
     return err;
 }
 
+static esp_err_t load_optional_asset(claw_path_root_t root, const char *id, const char *name,
+                                     theme_asset_kind_t kind, size_t bytes, uint8_t **dst,
+                                     system_ui_home_theme_t *theme, char *path)
+{
+    if (!name) {
+        return ESP_OK;
+    }
+    esp_err_t err = package_file(root, id, name, path, THEME_PNG_MAX);
+    if (err != ESP_OK) {
+        return err;
+    }
+    *dst = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    return *dst ? load_png(path, kind, theme, NULL) : ESP_ERR_NO_MEM;
+}
+
+static bool read_optional_color(const cJSON *palette, const char *key, uint32_t *out)
+{
+    if (!cJSON_GetObjectItemCaseSensitive(palette, key)) {
+        return true;
+    }
+    return read_color(palette, key, out);
+}
+
 static esp_err_t load_scene(claw_path_root_t root, const char *id, const cJSON *manifest, uint32_t width, uint32_t height,
                             system_ui_home_theme_t *theme, bool metadata_only)
 {
+    theme->kind = SYSTEM_UI_HOME_THEME_SCENE;
+    theme->palette = (system_ui_palette_t) {
+        .backdrop = SYSTEM_UI_COLOR_CLASSIC_BG,
+        .text = SYSTEM_UI_COLOR_TEXT,
+        .muted = SYSTEM_UI_COLOR_MUTED,
+        .surface = SYSTEM_UI_COLOR_SURFACE,
+        .border = SYSTEM_UI_COLOR_BORDER,
+    };
     const cJSON *palette = cJSON_GetObjectItemCaseSensitive(manifest, "palette");
     const cJSON *assets = cJSON_GetObjectItemCaseSensitive(manifest, "assets");
     const char *package_id = string_field(manifest, "id");
@@ -193,15 +329,23 @@ static esp_err_t load_scene(claw_path_root_t root, const char *id, const cJSON *
     const char *layout = string_field(manifest, "template");
     const char *background = string_field(assets, "background");
     const char *head = string_field(assets, "head_attachment");
+    const char *launcher_header = string_field(assets, "launcher_header");
+    const cJSON *show_antennae = cJSON_GetObjectItemCaseSensitive(manifest, "show_antennae");
     if (cJSON_GetNumberValue(cJSON_GetObjectItemCaseSensitive(manifest, "version")) != THEME_VERSION ||
             !package_id || strcmp(package_id, id) || !name || !*name || !layout || strcmp(layout, "scene") ||
-            !read_color(palette, "text", &theme->text) || !read_color(palette, "muted", &theme->muted) ||
-            !valid_png_name(background) || (cJSON_HasObjectItem(assets, "head_attachment") && !valid_png_name(head))) {
+            !read_color(palette, "text", &theme->palette.text) ||
+            !read_color(palette, "muted", &theme->palette.muted) ||
+            !read_optional_color(palette, "background", &theme->palette.backdrop) ||
+            !read_optional_color(palette, "surface", &theme->palette.surface) ||
+            !read_optional_color(palette, "border", &theme->palette.border) ||
+            !valid_png_name(background) ||
+            (cJSON_GetObjectItemCaseSensitive(assets, "head_attachment") && !valid_png_name(head)) ||
+            (cJSON_GetObjectItemCaseSensitive(assets, "launcher_header") && !valid_png_name(launcher_header)) ||
+            (show_antennae && !cJSON_IsBool(show_antennae))) {
         return ESP_ERR_INVALID_ARG;
     }
-    if (cJSON_HasObjectItem(palette, "background") && !read_color(palette, "background", &theme->backdrop)) {
-        return ESP_ERR_INVALID_ARG;
-    }
+    // Hide antennae by default when a head attachment is present.
+    theme->hide_antennae = show_antennae ? !cJSON_IsTrue(show_antennae) : (head != NULL);
 
     strlcpy(theme->info.id, id, sizeof(theme->info.id));
     // Avoid cutting a UTF-8 character when a package supplies a long display name.
@@ -212,23 +356,38 @@ static esp_err_t load_scene(claw_path_root_t root, const char *id, const cJSON *
         return err;
     }
     if (metadata_only) {
-        return head ? package_file(root, id, head, path, THEME_PNG_MAX) : ESP_OK;
+        if (head) {
+            err = package_file(root, id, head, path, THEME_PNG_MAX);
+        }
+        if (err == ESP_OK && launcher_header) {
+            err = package_file(root, id, launcher_header, path, THEME_PNG_MAX);
+        }
+        return err;
     }
     err = allocate_background(theme, width, height);
     if (err != ESP_OK) {
         return err;
     }
-    err = load_png(path, false, theme);
-    if (err != ESP_OK || !head) {
-        return err;
+    err = load_png(path, THEME_ASSET_BACKGROUND, theme, NULL);
+    if (err == ESP_OK) {
+        err = load_optional_asset(root, id, head, THEME_ASSET_HEAD_ATTACHMENT,
+                                  LOBSTER_ATTACHMENT_WIDTH * LOBSTER_ATTACHMENT_HEIGHT * LOBSTER_ATTACHMENT_CHANNELS,
+                                  &theme->head_attachment, theme, path);
     }
-    err = package_file(root, id, head, path, THEME_PNG_MAX);
-    if (err != ESP_OK) {
-        return err;
+    if (err == ESP_OK && launcher_header) {
+        err = package_file(root, id, launcher_header, path, THEME_PNG_MAX);
+        if (err == ESP_OK) {
+            theme_decode_ctx_t decode_ctx = {
+                .panel_w = width,
+                .panel_h = height,
+            };
+            err = allocate_launcher_header(theme, width, height, &decode_ctx.header_scaled);
+            if (err == ESP_OK) {
+                err = load_png(path, THEME_ASSET_LAUNCHER_HEADER, theme, &decode_ctx);
+            }
+        }
     }
-    theme->head_attachment = heap_caps_malloc(LOBSTER_ATTACHMENT_WIDTH * LOBSTER_ATTACHMENT_HEIGHT * LOBSTER_ATTACHMENT_CHANNELS,
-                                              MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
-    return theme->head_attachment ? load_png(path, true, theme) : ESP_ERR_NO_MEM;
+    return err;
 }
 
 static int compare_theme_id(const void *left, const void *right)
