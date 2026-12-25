@@ -1,5 +1,14 @@
 menu "Display service"
 
+    config DISPLAY_SERVICE_DEFAULT_BUFFER_LINES
+        int "Default LVGL draw buffer height in lines"
+        default 40
+        range 10 240
+        help
+            Default number of display lines per LVGL partial draw buffer when
+            a caller passes buffer_lines = 0. Lower this on wide SPI3 panels
+            so each strip fits within a single 32 KB DMA transfer and internal RAM.
+
     config DISPLAY_SERVICE_PIN_TASKS_TO_CPU0
         bool "Pin LVGL and the system UI event task to CPU0"
         help

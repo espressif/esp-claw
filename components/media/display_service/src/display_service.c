@@ -36,7 +36,15 @@
 
 static const char *TAG = "display_service";
 
+#ifdef CONFIG_DISPLAY_SERVICE_DEFAULT_BUFFER_LINES
+#define DISPLAY_SERVICE_DEFAULT_BUFFER_LINES CONFIG_DISPLAY_SERVICE_DEFAULT_BUFFER_LINES
+#else
 #define DISPLAY_SERVICE_DEFAULT_BUFFER_LINES 40
+#endif
+#define DISPLAY_SERVICE_INTERNAL_DRAW_BUF_MAX_TOTAL_BYTES (64U * 1024U)
+#define DISPLAY_SERVICE_INTERNAL_DMA_HEADROOM_BYTES (64U * 1024U)
+#define DISPLAY_SERVICE_DRAW_BUF_ALIGN_BYTES 128U
+#define DISPLAY_SERVICE_DRAW_BUF_LARGEST_MARGIN_BYTES 4096U
 #define DISPLAY_SERVICE_DEFAULT_TICK_MS 5
 #define DISPLAY_SERVICE_DEFAULT_TASK_PERIOD_MS 10
 #define DISPLAY_SERVICE_TASK_STACK 8192
@@ -663,6 +671,24 @@ static lv_display_t *display_service_register_adapter_display(const dev_display_
     if (buffer_lines > 0 && buffer_lines <= lcd_cfg->lcd_height) {
         disp_cfg.profile.buffer_height = (uint16_t)buffer_lines;
     }
+#ifdef CONFIG_SPIRAM
+    if (disp_cfg.profile.interface == ESP_LV_ADAPTER_PANEL_IF_OTHER && disp_cfg.profile.use_psram &&
+            disp_cfg.profile.require_double_buffer) {
+        size_t bytes_per_px = lcd_cfg->bits_per_pixel > 0 ? (size_t)((lcd_cfg->bits_per_pixel + 7U) / 8U) : 2U;
+        size_t raw_bytes = (size_t)lcd_cfg->lcd_width * disp_cfg.profile.buffer_height * bytes_per_px;
+        size_t aligned_buf_bytes = (raw_bytes + DISPLAY_SERVICE_DRAW_BUF_ALIGN_BYTES - 1U) &
+                                   ~(DISPLAY_SERVICE_DRAW_BUF_ALIGN_BYTES - 1U);
+        size_t total_bytes = aligned_buf_bytes * 2U;
+        size_t free_dma = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+        size_t largest_dma = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+        /* Keep SPI partial draw buffers in internal DMA RAM when headroom permits to avoid PSRAM bounce copies and cache contention. */
+        if (total_bytes <= DISPLAY_SERVICE_INTERNAL_DRAW_BUF_MAX_TOTAL_BYTES &&
+                free_dma >= total_bytes + DISPLAY_SERVICE_INTERNAL_DMA_HEADROOM_BYTES &&
+                largest_dma >= aligned_buf_bytes + DISPLAY_SERVICE_DRAW_BUF_LARGEST_MARGIN_BYTES) {
+            disp_cfg.profile.use_psram = false;
+        }
+    }
+#endif
     /* Serial and parallel IO panels keep the default tear mode and never switch framebuffers. */
     bool raw_frames = rotation == ESP_LV_ADAPTER_ROTATE_0 && !s_display.raw_rgb565_swap &&
                       (disp_cfg.tear_avoid_mode == ESP_LV_ADAPTER_TEAR_AVOID_MODE_DOUBLE_PARTIAL ||
@@ -671,9 +697,11 @@ static lv_display_t *display_service_register_adapter_display(const dev_display_
                        strcmp(lcd_cfg->sub_type, ESP_BOARD_DEVICE_LCD_SUB_TYPE_RGB) == 0 ||
                        strcmp(lcd_cfg->sub_type, ESP_BOARD_DEVICE_LCD_SUB_TYPE_RGB_3WIRE_SPI) == 0);
     s_display.info.raw_frame_count = raw_frames ? esp_lv_adapter_get_required_frame_buffer_count(disp_cfg.tear_avoid_mode, rotation) : 0;
-    ESP_LOGI(TAG, "register LVGL adapter display: sub_type=%s size=%ux%u rotation=%d tear=%d",
+    ESP_LOGI(TAG, "register LVGL adapter display: sub_type=%s size=%ux%u rotation=%d tear=%d buf_lines=%u buf_mem=%s",
              lcd_cfg->sub_type, lcd_cfg->lcd_width, lcd_cfg->lcd_height,
-             (int)rotation, (int)disp_cfg.tear_avoid_mode);
+             (int)rotation, (int)disp_cfg.tear_avoid_mode,
+             (unsigned)disp_cfg.profile.buffer_height,
+             disp_cfg.profile.use_psram ? "psram" : "internal");
     return esp_lv_adapter_register_display(&disp_cfg);
 }
 

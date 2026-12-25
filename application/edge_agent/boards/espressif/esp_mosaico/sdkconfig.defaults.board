@@ -24,6 +24,8 @@ CONFIG_DISPLAY_SERVICE_AREA_ROUND_X_ALIGN=4
 CONFIG_DISPLAY_SERVICE_AREA_ROUND_Y_ALIGN=2
 CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO=43
 CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL=y
+# 480 * 32 * 2 = 30720 B fits in a single GP-SPI3 DMA transfer (<= 32 KB) and internal RAM (61.4 KB double buffer).
+CONFIG_DISPLAY_SERVICE_DEFAULT_BUFFER_LINES=32
 
 # Requires the SDK fix for XIP PSRAM / external BSS placement (c566ace1f66).
 # Keep task/ISR control objects internal; relocate supported network/application BSS.
