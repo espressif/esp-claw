@@ -18,10 +18,10 @@ endif()
 
 set(display_service_sources "src/display_service.c")
 set(display_service_private_deps)
-if(DEFINED CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO AND CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO GREATER_EQUAL 0)
+if(CONFIG_DISPLAY_SERVICE_RAW_TE_SYNC)
     list(APPEND display_service_sources "src/display_service_raw_te.c")
 endif()
-if(IDF_TARGET MATCHES "^(esp32|esp32s2|esp32s3|esp32c5|esp32c6|esp32p4|esp32s31)$")
+if(IDF_TARGET MATCHES "^(esp32|esp32s2|esp32s3|esp32c5|esp32c6|esp32h2|esp32p4|esp32s31)$")
     list(APPEND display_service_private_deps esp_driver_gpio esp_driver_pcnt esp_timer)
 endif()
 

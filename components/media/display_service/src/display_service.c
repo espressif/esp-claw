@@ -22,7 +22,7 @@
 #include "freertos/semphr.h"
 #include "sdkconfig.h"
 
-#if defined(CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO) && CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO >= 0
+#if defined(CONFIG_DISPLAY_SERVICE_RAW_TE_SYNC) && CONFIG_DISPLAY_SERVICE_RAW_TE_SYNC && defined(CONFIG_DISPLAY_SERVICE_TE_GPIO) && CONFIG_DISPLAY_SERVICE_TE_GPIO >= 0
 #define DISPLAY_SERVICE_RAW_TE_ENABLED 1
 #include "display_service_raw_te.h"
 #else
@@ -189,6 +189,19 @@ static bool display_service_uses_panel_io(display_service_panel_interface_t ifac
            iface == DISPLAY_SERVICE_PANEL_INTERFACE_I80 ||
            iface == DISPLAY_SERVICE_PANEL_INTERFACE_PARLIO;
 }
+
+static bool display_service_uses_lvgl_te_sync(const dev_display_lcd_config_t *lcd_cfg)
+{
+#if defined(CONFIG_DISPLAY_SERVICE_LVGL_TE_SYNC) && CONFIG_DISPLAY_SERVICE_LVGL_TE_SYNC && \
+    defined(CONFIG_DISPLAY_SERVICE_TE_GPIO) && CONFIG_DISPLAY_SERVICE_TE_GPIO >= 0 && \
+    defined(CONFIG_SPIRAM) && defined(CONFIG_ESP_BOARD_DEV_DISPLAY_LCD_SUB_SPI_SUPPORT)
+    return lcd_cfg != NULL && lcd_cfg->sub_type != NULL &&
+           strcmp(lcd_cfg->sub_type, ESP_BOARD_DEVICE_LCD_SUB_TYPE_SPI) == 0;
+#else
+    (void)lcd_cfg;
+    return false;
+#endif
+}
 #endif
 
 #if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
@@ -203,9 +216,12 @@ typedef struct {
 
 static DRAM_ATTR display_service_flush_isr_t s_flush_isr;
 
-static bool display_service_supports_flush_signal(void)
+static bool display_service_supports_flush_signal(const dev_display_lcd_config_t *lcd_cfg)
 {
-    return s_display.io != NULL && display_service_uses_panel_io(s_display.info.panel_interface);
+    // ASYNC_FULL TE sync owns panel_io completion and drives its own worker semaphore.
+    return s_display.io != NULL &&
+           display_service_uses_panel_io(s_display.info.panel_interface) &&
+           !display_service_uses_lvgl_te_sync(lcd_cfg);
 }
 
 static bool IRAM_ATTR display_service_color_done(esp_lcd_panel_io_handle_t io, esp_lcd_panel_io_event_data_t *event, void *ctx)
@@ -651,41 +667,77 @@ static lv_display_t *display_service_register_adapter_display(const dev_display_
     } else if (strcmp(lcd_cfg->sub_type, ESP_BOARD_DEVICE_LCD_SUB_TYPE_SPI) == 0 ||
                strcmp(lcd_cfg->sub_type, ESP_BOARD_DEVICE_LCD_SUB_TYPE_I80) == 0 ||
                strcmp(lcd_cfg->sub_type, ESP_BOARD_DEVICE_LCD_SUB_TYPE_PARLIO) == 0) {
+#if defined(CONFIG_DISPLAY_SERVICE_LVGL_TE_SYNC) && CONFIG_DISPLAY_SERVICE_LVGL_TE_SYNC && defined(CONFIG_DISPLAY_SERVICE_TE_GPIO) && CONFIG_DISPLAY_SERVICE_TE_GPIO >= 0 && defined(CONFIG_SPIRAM) && defined(CONFIG_ESP_BOARD_DEV_DISPLAY_LCD_SUB_SPI_SUPPORT)
+#ifndef ESP_LV_ADAPTER_DISPLAY_SPI_WITH_PSRAM_TE_HIGH_PERFORMANCE_CONFIG
+#error "CONFIG_DISPLAY_SERVICE_LVGL_TE_SYNC requires esp_lvgl_adapter >= 0.8.0~1"
+#endif
+        if (display_service_uses_lvgl_te_sync(lcd_cfg)) {
+            uint8_t data_lines = lcd_cfg->sub_cfg.spi.io_spi_config.flags.octal_mode ? 8 :
+                                 (lcd_cfg->sub_cfg.spi.io_spi_config.flags.quad_mode ? 4 : 1);
+            uint8_t bpp = lcd_cfg->bits_per_pixel ? (uint8_t)lcd_cfg->bits_per_pixel : 16;
+            disp_cfg = ESP_LV_ADAPTER_DISPLAY_SPI_WITH_PSRAM_TE_HIGH_PERFORMANCE_CONFIG(
+                           lcd_handles->panel_handle,
+                           lcd_handles->io_handle,
+                           lcd_cfg->lcd_width,
+                           lcd_cfg->lcd_height,
+                           rotation,
+                           CONFIG_DISPLAY_SERVICE_TE_GPIO,
+                           (uint32_t)lcd_cfg->sub_cfg.spi.io_spi_config.pclk_hz,
+                           data_lines,
+                           bpp);
+            disp_cfg.te_sync.bounce_buffer_enabled = true;
+            disp_cfg.te_sync.bounce_buffer_rows = CONFIG_DISPLAY_SERVICE_LVGL_TE_BOUNCE_ROWS;
+        } else
+#endif
 #ifdef CONFIG_SPIRAM
-        disp_cfg = ESP_LV_ADAPTER_DISPLAY_SPI_WITH_PSRAM_DEFAULT_CONFIG(lcd_handles->panel_handle,
-                                                                        lcd_handles->io_handle,
-                                                                        lcd_cfg->lcd_width,
-                                                                        lcd_cfg->lcd_height,
-                                                                        rotation);
+        {
+            disp_cfg = ESP_LV_ADAPTER_DISPLAY_SPI_WITH_PSRAM_DEFAULT_CONFIG(lcd_handles->panel_handle,
+                                                                            lcd_handles->io_handle,
+                                                                            lcd_cfg->lcd_width,
+                                                                            lcd_cfg->lcd_height,
+                                                                            rotation);
+        }
 #else
-        disp_cfg = ESP_LV_ADAPTER_DISPLAY_SPI_WITHOUT_PSRAM_DEFAULT_CONFIG(lcd_handles->panel_handle,
-                                                                           lcd_handles->io_handle,
-                                                                           lcd_cfg->lcd_width,
-                                                                           lcd_cfg->lcd_height,
-                                                                           rotation);
+        {
+            disp_cfg = ESP_LV_ADAPTER_DISPLAY_SPI_WITHOUT_PSRAM_DEFAULT_CONFIG(lcd_handles->panel_handle,
+                                                                               lcd_handles->io_handle,
+                                                                               lcd_cfg->lcd_width,
+                                                                               lcd_cfg->lcd_height,
+                                                                               rotation);
+        }
 #endif
     } else {
         ESP_LOGE(TAG, "unsupported LCD sub_type: %s", lcd_cfg->sub_type ? lcd_cfg->sub_type : "(null)");
         return NULL;
     }
-    if (buffer_lines > 0 && buffer_lines <= lcd_cfg->lcd_height) {
+    if ((disp_cfg.tear_avoid_mode == ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE ||
+            disp_cfg.tear_avoid_mode == ESP_LV_ADAPTER_TEAR_AVOID_MODE_DOUBLE_PARTIAL ||
+            disp_cfg.tear_avoid_mode == ESP_LV_ADAPTER_TEAR_AVOID_MODE_TRIPLE_PARTIAL) &&
+            buffer_lines > 0 && buffer_lines <= lcd_cfg->lcd_height) {
         disp_cfg.profile.buffer_height = (uint16_t)buffer_lines;
     }
+    bool switched_to_internal = false;
 #ifdef CONFIG_SPIRAM
-    if (disp_cfg.profile.interface == ESP_LV_ADAPTER_PANEL_IF_OTHER && disp_cfg.profile.use_psram &&
+    if (disp_cfg.tear_avoid_mode == ESP_LV_ADAPTER_TEAR_AVOID_MODE_NONE &&
+            disp_cfg.profile.interface == ESP_LV_ADAPTER_PANEL_IF_OTHER &&
+            disp_cfg.profile.use_psram &&
             disp_cfg.profile.require_double_buffer) {
         size_t bytes_per_px = lcd_cfg->bits_per_pixel > 0 ? (size_t)((lcd_cfg->bits_per_pixel + 7U) / 8U) : 2U;
-        size_t raw_bytes = (size_t)lcd_cfg->lcd_width * disp_cfg.profile.buffer_height * bytes_per_px;
-        size_t aligned_buf_bytes = (raw_bytes + DISPLAY_SERVICE_DRAW_BUF_ALIGN_BYTES - 1U) &
-                                   ~(DISPLAY_SERVICE_DRAW_BUF_ALIGN_BYTES - 1U);
-        size_t total_bytes = aligned_buf_bytes * 2U;
-        size_t free_dma = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-        size_t largest_dma = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
-        /* Keep SPI partial draw buffers in internal DMA RAM when headroom permits to avoid PSRAM bounce copies and cache contention. */
-        if (total_bytes <= DISPLAY_SERVICE_INTERNAL_DRAW_BUF_MAX_TOTAL_BYTES &&
-                free_dma >= total_bytes + DISPLAY_SERVICE_INTERNAL_DMA_HEADROOM_BYTES &&
-                largest_dma >= aligned_buf_bytes + DISPLAY_SERVICE_DRAW_BUF_LARGEST_MARGIN_BYTES) {
-            disp_cfg.profile.use_psram = false;
+        uint64_t raw_bytes_u64 = (uint64_t)lcd_cfg->lcd_width * disp_cfg.profile.buffer_height * bytes_per_px;
+        if (raw_bytes_u64 <= DISPLAY_SERVICE_INTERNAL_DRAW_BUF_MAX_TOTAL_BYTES) {
+            size_t raw_bytes = (size_t)raw_bytes_u64;
+            size_t aligned_buf_bytes = (raw_bytes + DISPLAY_SERVICE_DRAW_BUF_ALIGN_BYTES - 1U) &
+                                       ~(DISPLAY_SERVICE_DRAW_BUF_ALIGN_BYTES - 1U);
+            size_t total_bytes = aligned_buf_bytes * 2U;
+            size_t free_dma = heap_caps_get_free_size(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+            size_t largest_dma = heap_caps_get_largest_free_block(MALLOC_CAP_INTERNAL | MALLOC_CAP_DMA);
+            /* Keep SPI partial draw buffers in internal DMA RAM when headroom permits to avoid PSRAM bounce copies and cache contention. */
+            if (total_bytes <= DISPLAY_SERVICE_INTERNAL_DRAW_BUF_MAX_TOTAL_BYTES &&
+                    free_dma >= total_bytes + DISPLAY_SERVICE_INTERNAL_DMA_HEADROOM_BYTES &&
+                    largest_dma >= total_bytes + DISPLAY_SERVICE_DRAW_BUF_LARGEST_MARGIN_BYTES) {
+                disp_cfg.profile.use_psram = false;
+                switched_to_internal = true;
+            }
         }
     }
 #endif
@@ -702,7 +754,13 @@ static lv_display_t *display_service_register_adapter_display(const dev_display_
              (int)rotation, (int)disp_cfg.tear_avoid_mode,
              (unsigned)disp_cfg.profile.buffer_height,
              disp_cfg.profile.use_psram ? "psram" : "internal");
-    return esp_lv_adapter_register_display(&disp_cfg);
+    lv_display_t *disp = esp_lv_adapter_register_display(&disp_cfg);
+    if (!disp && switched_to_internal) {
+        ESP_LOGW(TAG, "internal DMA draw buffer allocation failed, falling back to PSRAM");
+        disp_cfg.profile.use_psram = true;
+        disp = esp_lv_adapter_register_display(&disp_cfg);
+    }
+    return disp;
 }
 
 static bool display_service_publish_touch_snapshot(const esp_lcd_touch_point_data_t *points, uint8_t count)
@@ -885,7 +943,7 @@ esp_err_t display_service_start(const display_service_config_t *config)
     s_display.adapter_initialized = true;
 
 #if CONFIG_DISPLAY_SERVICE_FLUSH_WAIT_SIGNAL
-    bool use_signal_flush = display_service_supports_flush_signal();
+    bool use_signal_flush = display_service_supports_flush_signal(lcd_cfg);
     if (use_signal_flush) {
         ESP_GOTO_ON_ERROR(esp_lv_adapter_set_default_display_idf_callback_registration_enabled(false),
                           fail, TAG, "take ownership of panel callbacks failed");
@@ -918,7 +976,7 @@ esp_err_t display_service_start(const display_service_config_t *config)
     }
 
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
-    ESP_GOTO_ON_ERROR(display_service_raw_te_create(CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO, s_display.info.height,
+    ESP_GOTO_ON_ERROR(display_service_raw_te_create(CONFIG_DISPLAY_SERVICE_TE_GPIO, s_display.info.height,
                                                     &s_display.raw_te),
                       fail, TAG, "init RAW TE sync failed");
 #endif
@@ -1492,9 +1550,6 @@ static esp_err_t display_service_enter_dummy_draw(const char *owner)
         ret = display_service_create_dummy_input_blocker_locked();
     }
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
-    if (ret == ESP_OK && s_display.raw_te == NULL) {
-        ret = display_service_raw_te_create(CONFIG_DISPLAY_SERVICE_RAW_TE_GPIO, s_display.info.height, &s_display.raw_te);
-    }
     if (ret == ESP_OK) {
         ret = display_service_raw_te_start(s_display.raw_te);
     }
