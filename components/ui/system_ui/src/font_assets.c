@@ -7,7 +7,30 @@
 
 #include <stdio.h>
 
+#include "claw_paths.h"
 #include "esp_log.h"
+
+#if LV_USE_TINY_TTF
+/* Prefer DATA override, falling back to the SYSTEM image font. */
+static esp_err_t acquire_ui_font(const char *path, claw_utils_font_t *out)
+{
+    if (path[0] == '/') {
+        return claw_utils_font_acquire(path, out);
+    }
+    char vfs_path[SYSTEM_UI_PATH_MAX];
+    esp_err_t err = claw_paths_join(CLAW_PATH_DATA, path, vfs_path, sizeof(vfs_path));
+    if (err == ESP_OK) {
+        err = claw_utils_font_acquire(vfs_path, out);
+    }
+    if (err == ESP_ERR_NOT_FOUND || err == ESP_ERR_INVALID_STATE) {
+        err = claw_paths_join(CLAW_PATH_SYSTEM, path, vfs_path, sizeof(vfs_path));
+        if (err == ESP_OK) {
+            err = claw_utils_font_acquire(vfs_path, out);
+        }
+    }
+    return err;
+}
+#endif
 
 void system_ui_fonts_init_locked(system_ui_fonts_t *fonts, uint32_t width, uint32_t height,
                                  const char *font_path, uint32_t font_size)
@@ -35,7 +58,7 @@ void system_ui_fonts_init_locked(system_ui_fonts_t *fonts, uint32_t width, uint3
         return;
     }
 
-    if (claw_utils_font_acquire(fonts->path, CLAW_FONT_DATA_FIRST, &asset) != ESP_OK) {
+    if (acquire_ui_font(fonts->path, &asset) != ESP_OK) {
         ESP_LOGW(SYSTEM_UI_TAG, "ui font data load failed: %s", fonts->path);
         return;
     }

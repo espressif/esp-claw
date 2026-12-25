@@ -131,7 +131,6 @@ typedef struct glyph_entry {
 
 struct c2d_ttf_t {
     stbtt_fontinfo info;
-    uint8_t *data;
     glyph_entry_t *buckets[CACHE_BUCKETS];
     size_t cached_bytes;
     uint32_t clock;
@@ -144,19 +143,19 @@ bool c2d_ttf_is_font(const uint8_t *data, size_t size)
                          !memcmp(data, "ttcf", 4));
 }
 
-esp_err_t c2d_ttf_create(uint8_t *data, size_t size, c2d_ttf_t **ret_font)
+esp_err_t c2d_ttf_create(const uint8_t *data, size_t size, c2d_ttf_t **ret_font)
 {
+    if (!data || !ret_font) {
+        return ESP_ERR_INVALID_ARG;
+    }
     *ret_font = NULL;
     if (!c2d_ttf_is_font(data, size) || size > INT32_MAX) {
-        free(data);
         return ESP_ERR_INVALID_SIZE;
     }
     c2d_ttf_t *font = calloc(1, sizeof(*font));
     if (!font) {
-        free(data);
         return ESP_ERR_NO_MEM;
     }
-    font->data = data;
     int offset = stbtt_GetFontOffsetForIndex(data, 0);
     if (offset < 0 || (size_t)offset >= size || !stbtt_InitFont(&font->info, data, offset)) {
         c2d_ttf_delete(font);
@@ -178,7 +177,6 @@ void c2d_ttf_delete(c2d_ttf_t *font)
             e = next;
         }
     }
-    free(font->data);
     free(font);
 }
 

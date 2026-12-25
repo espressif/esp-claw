@@ -16,15 +16,7 @@ extern "C" {
 #endif
 
 /**
- * @brief Search order between writable DATA overrides and read-only SYSTEM fonts
- */
-typedef enum {
-    CLAW_FONT_SYSTEM_FIRST = 0, /*!< Check cached SYSTEM font before private DATA override */
-    CLAW_FONT_DATA_FIRST,       /*!< Check private DATA override before cached SYSTEM font */
-} claw_font_priority_t;
-
-/**
- * @brief Borrowed or privately owned font file buffer returned by claw_utils_font_acquire()
+ * @brief Shared or privately owned font file buffer returned by claw_utils_font_acquire()
  */
 typedef struct {
     const uint8_t *bytes; /*!< Immutable font file bytes, valid until released */
@@ -32,25 +24,27 @@ typedef struct {
 } claw_utils_font_t;
 
 /**
- * @brief Load a font file, sharing immutable SYSTEM font data via a thread-safe reference-counted cache
+ * @brief Load a font file by VFS path, sharing active buffers via a thread-safe reference-counted cache
  *
- *        Relative paths are stripped of optional drive letters (e.g. "D:") and leading slashes,
- *        and rejected if they contain parent directory traversal ("..").
- *        Private DATA overrides are never cached.
+ *        Collapses redundant separators and "." segments, and rejects ".." traversal and trailing separators.
+ *        Cache entries are keyed by normalized VFS path, file size, and mtime, and freed once the
+ *        last reference is released.
  *
- * @param[in]  path      Font path relative to the filesystem root
- * @param[in]  priority  Lookup priority between DATA and SYSTEM roots
- * @param[out] out       Output font buffer handle; release with claw_utils_font_release()
+ * @note  Same-size overwrites within the filesystem mtime granularity (for example, 2 seconds on FATFS)
+ *        may still hit an active cached entry until the last reference is released.
+ *
+ * @param[in]  path  VFS path to the font file
+ * @param[out] out   Output font buffer handle; release with claw_utils_font_release()
  *
  * @return
  *       - ESP_OK                Font bytes acquired
- *       - ESP_ERR_INVALID_ARG   Invalid path, priority, or out is NULL
- *       - ESP_ERR_INVALID_SIZE  Empty file or path too long
- *       - ESP_ERR_NOT_FOUND     Font file not found under either root
+ *       - ESP_ERR_INVALID_ARG   path is NULL/empty, out is NULL, or path contains ".."
+ *       - ESP_ERR_INVALID_SIZE  Empty file, file exceeds 16 MiB, or path too long
+ *       - ESP_ERR_NOT_FOUND     Font file not found
  *       - ESP_ERR_NO_MEM        Out of memory
- *       - Others                Filesystem or path error
+ *       - Others                Filesystem error
  */
-esp_err_t claw_utils_font_acquire(const char *path, claw_font_priority_t priority, claw_utils_font_t *out);
+esp_err_t claw_utils_font_acquire(const char *path, claw_utils_font_t *out);
 
 /**
  * @brief Release a font buffer acquired by claw_utils_font_acquire() and clear the handle

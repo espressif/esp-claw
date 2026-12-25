@@ -1269,6 +1269,49 @@ static void test_vector_font(target_t *t)
     TEST_ASSERT(canvas2d_text_draw(t->canvas, 2, 2, "A\xff", 2, &options) == ESP_ERR_INVALID_ARG);
     TEST_ASSERT(coverage_sum(t) == 0);
     canvas2d_font_delete(font);
+
+    /* Borrowed read-only memory must render identically without freeing the caller buffer. */
+    canvas2d_font_handle_t mem_font = NULL;
+    TEST_ASSERT(canvas2d_font_create_memory(test_font_ttf_start, size, &mem_font) == ESP_OK);
+    options.font = mem_font;
+    options.font_size = 20;
+    int mem_w = 0, mem_h = 0;
+    TEST_ASSERT(canvas2d_text_measure("Ag\xe4\xb8\xad", 5, &options, &mem_w, &mem_h) == ESP_OK);
+    int file_w = 0, file_h = 0;
+    TEST_ASSERT(canvas2d_font_create(path, &font) == ESP_OK);
+    options.font = font;
+    TEST_ASSERT(canvas2d_text_measure("Ag\xe4\xb8\xad", 5, &options, &file_w, &file_h) == ESP_OK);
+    TEST_ASSERT(mem_w == file_w && mem_h == file_h);
+    target_clear(t);
+    TEST_ASSERT(canvas2d_text_draw(t->canvas, 2, 2, "Ag\xe4\xb8\xad", 5, &options) == ESP_OK);
+    static uint8_t file_pixels[sizeof(t->pixels)];
+    memcpy(file_pixels, t->pixels, sizeof(file_pixels));
+    options.font = mem_font;
+    target_clear(t);
+    TEST_ASSERT(canvas2d_text_draw(t->canvas, 2, 2, "Ag\xe4\xb8\xad", 5, &options) == ESP_OK);
+    TEST_ASSERT_EQUAL_MEMORY(file_pixels, t->pixels, sizeof(file_pixels));
+    canvas2d_font_delete(mem_font);
+    canvas2d_font_delete(font);
+
+    /* Minimal DFN1 bitmap font loaded from borrowed memory, plus invalid input checks. */
+    static const uint8_t dfn_a[] = {
+        'D', 'F', 'N', '1',
+        7, 0, 0, 0, 6, 0, 0, 0,
+        1, 0, 0, 0, 65, 0, 0, 0,
+        65, 0, 0, 0, 0, 0, 0, 0, 6, 0, 0, 0, 0, 0, 5, 0, 7, 0,
+        0x70, 0x88, 0x88, 0xF8, 0x88, 0x88, 0x88,
+    };
+    canvas2d_font_handle_t dfn_font = NULL;
+    TEST_ASSERT(canvas2d_font_create_memory(dfn_a, sizeof(dfn_a), &dfn_font) == ESP_OK);
+    canvas2d_text_options_t dfn_opts = {.font = dfn_font, .font_size = 7, .color = {255, 255, 255, 255}};
+    int dw = 0, dh = 0;
+    TEST_ASSERT(canvas2d_text_measure("A", 1, &dfn_opts, &dw, &dh) == ESP_OK && dw == 6 && dh == 7);
+    target_clear(t);
+    TEST_ASSERT(canvas2d_text_draw(t->canvas, 1, 1, "A", 1, &dfn_opts) == ESP_OK && coverage_sum(t) > 0);
+    canvas2d_font_delete(dfn_font);
+    TEST_ASSERT(canvas2d_font_create_memory(NULL, sizeof(dfn_a), &dfn_font) == ESP_ERR_INVALID_ARG);
+    TEST_ASSERT(canvas2d_font_create_memory(dfn_a, sizeof(dfn_a), NULL) == ESP_ERR_INVALID_ARG);
+    TEST_ASSERT(canvas2d_font_create_memory(dfn_a, sizeof(dfn_a) - 1, &dfn_font) == ESP_ERR_INVALID_SIZE);
 }
 
 /* Draws one scene with every user coordinate and size multiplied by k. */
