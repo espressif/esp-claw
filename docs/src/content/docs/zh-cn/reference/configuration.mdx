@@ -34,7 +34,7 @@ ESP-Claw `edge_agent` 使用 `menuconfig`（`sdkconfig`）提供编译期默认�
 | `web_search`、`http_policy` | 下一次调用使用新配置，进行中的调用保留原快照 |
 | `scheduler`、`time_sync`、`mcp_server` | 原生服务在运行中即时启停 |
 | `time` | 更新 POSIX 时区并刷新调度器触发时间 |
-| `system_ui` | 启用系统 UI 即可设置 `theme_id`。所有设备都支持 `clock`（大字时钟）；支持场景的设备还可选择 `classic`（默认，动态龙虾）或主题包 ID。切换成功后立即生效，重启后恢复；运行时未启动时仅保存。 |
+| `system_ui` | 启用系统 UI 即可设置 `theme_id`。所有设备都支持 `clock`（大字时钟）；支持场景的设备还可选择 `classic`（动态龙虾）或主题包 ID；留空（`""`，默认值）表示跟随设备默认主题（场景屏取 `SYSTEM_UI_DEFAULT_THEME_ID`，纯时钟屏取 `clock`）。切换成功后立即生效，重启后恢复；运行时未启动时仅保存。 |
 | `skills_lab` | Skills Lab 登录凭据（访问令牌为敏感字段，清除后立即注销） |
 
 - 生图、搜索或 HTTP 对应 Lua 模块未编入固件时，配置保存为 `saved`（未启用）；开启对应 Kconfig 重编后即可使用。
@@ -70,13 +70,13 @@ curl -H 'Content-Type: application/json' -d '{"theme_id":"reef","_revisions":{"s
 
 也可以直接问 Agent「有哪些桌面主题？」或「切换到浅海微光」。Lua 脚本用 `local system = require("system")` 加载系统模块。若 `system.theme` 存在，用 `system.theme.list()` 列出主题、`system.theme.current()` 查询实际主题 ID、`system.theme.apply(id)` 切换并保存。列出时只检查清单和资源文件，切换时才解码图片。缺少 `system`、`image`、`storage` 或 `json` 任一 Lua 模块时不预装 `theme_creator`，不影响 Web 和长按切换。
 
-配置图像生成模型后，对 Agent 说「设计并应用一个月光海湾像素风主题」。`theme_creator` 会生成背景，居中裁成正方形并缩放，使用新 ID 安装到 DATA 的 `themes/`。名称最多 63 个 UTF-8 字节。也可指定设备上的 JPEG 或 PNG 作为背景，无需调用生图服务。两种方式均保留动态龙虾，不自动生成头饰。
+配置图像生成模型后，对 Agent 说「设计并应用一个月光海湾像素风主题」。`theme_creator` 会生成背景，居中裁成正方形并缩放，使用新 ID 安装到 DATA 的 `themes/`。名称最多 63 个 UTF-8 字节。也可指定设备上的 JPEG 或 PNG 作为背景，无需调用生图服务。两种方式均保留动态龙虾（AI 绘图仅生成方形背景），如需自定义配色或头饰/应用页顶饰，可传入可选 `palette` 配色与本地透明 PNG 路径。
 
 以 `components/ui/system_ui/theme/fs_image/themes/reef/` 中的浅海微光为例。复制目录并改名为 `bay`，把 `theme.json` 中的 `id` 改为 `bay`，再替换壁纸和名称。`scene` 模板保留龙虾的呼吸和活动动画。若添加头饰，头饰会跟随头部运动。
 
-首页和所有 App 网格页共用一张原色背景，左右滑动时背景保持不动。网格页仅在应用名称下方加半透明衬底，名称使用 `text`，页码使用 `muted`，应用图标不变。角色和头饰只在首页显示，滑动时动画暂停，停回首页后恢复。切换主题时会保留当前分页。
+首页和所有 App 网格页共用一张原色背景，左右滑动时背景保持不动。网格页应用名称下方加半透明衬底，名称使用 `text`，页码使用 `muted`，无图标占位卡片与长按操作菜单的底色和边框分别使用 `surface` 与 `border`，顶部可显示 `launcher_header` 顶饰，应用图标图案本身不变。角色和头饰只在首页显示，滑动时动画暂停，停回首页后恢复。切换主题时会保留当前分页。
 
-场景主题要求屏幕短边至少为 240 像素。同一张方形背景按比例放大并居中铺满屏幕：横屏裁掉上下，竖屏裁掉左右，重要图案应靠近中心。角色按可用区域独立缩放，App 网格按屏幕大小和字体调整行列数。横屏下，底部状态文字会加半透明衬底。
+场景主题要求屏幕短边至少为 240 像素。同一张方形背景按比例放大并居中铺满屏幕：横屏裁掉上下，竖屏裁掉左右，重要图案应靠近中心。角色按可用区域独立缩放，App 网格按屏幕大小和字体调整行列数。
 
 每个主题的 RGB565 背景缓存上限为 1.25 MiB。超过上限或无法分配整屏缓存时，设备保留 240×240 原图，在绘制时缩放，滑动可能变慢。
 
@@ -93,8 +93,8 @@ curl -H 'Content-Type: application/json' -d '{"theme_id":"reef","_revisions":{"s
 }
 ```
 
-- `theme.json` 为 UTF-8，最多 4 KiB。ID 和 PNG 文件主名须匹配 `[a-z0-9][a-z0-9_-]{0,30}`。`classic`、`clock` 是保留 ID。颜色用 `#RRGGBB`。`palette.background` 默认为黑色，用作壁纸底色和网络名称、IP 地址的半透明衬底。请为 `text` 和 `muted` 选择与壁纸和衬底对比明显的颜色。
-- 背景为 240×240 RGB，可选头饰为 72×40 RGBA，均为每通道 8 位、非交错 PNG，每个文件最多 256 KiB。图片与清单放在同一目录。默认保留触角；如需头饰，在 `assets` 中添加 `"head_attachment": "hat.png"` 并提供对应图片。`preview.jpg` 仅供预览。
+- `theme.json` 为 UTF-8，最多 4 KiB。ID 和 PNG 文件主名须匹配 `[a-z0-9][a-z0-9_-]{0,30}`。`classic`、`clock` 是保留 ID。颜色用对比明显的 `#RRGGBB`。必填 `palette.text`、`palette.muted`；可选 `palette.background`（默认黑色，用作壁纸底色、网络信息与应用名称半透明衬底）、`surface`（无图标占位卡片与长按操作菜单底色，默认 `#161B22`）、`border`（无图标占位卡片与长按操作菜单边框色，默认 `#2A313C`）。
+- 背景为 240×240 RGB，可选头饰 `head_attachment` 为 72×40 RGBA，可选应用页顶饰 `launcher_header` 为 240×24 RGBA，均为每通道 8 位、非交错 PNG，每个文件最多 256 KiB。图片与清单放在同一目录。如需头饰或顶饰，在 `assets` 中添加对应字段并提供图片。可选顶层布尔字段 `show_antennae` 控制是否显示触角（省略时，配置 `head_attachment` 默认隐藏，否则默认显示；显式设为 `true` 时触角绘制在头饰下方）。`preview.jpg` 仅供预览。
 - 在 Web 文件管理器的可写根目录创建 `themes/bay/`，先上传图片，再上传清单。按上面的配置请求把 `theme_id` 设为 `bay`，无需重新编译或烧录。更新同名包后，先切到 `classic` 再切回来。
 - 先查 SYSTEM，再查 DATA，同名系统包优先。运行中加载失败会保留原主题；启动时找不到包或资源损坏会显示 `classic`。回退后保留已保存的主题 ID，配置状态为 `failed`；补齐资源后重新提交同一 ID 即可重试。
 
@@ -113,6 +113,9 @@ curl -H 'Content-Type: application/json' -d '{"theme_id":"reef","_revisions":{"s
 | 选项 | 说明 |
 | --- | --- |
 | `APP_SYSTEM_UI_ENABLE` | 启用 LVGL System UI（Launcher 与状态栏，仅带 LCD 开发板可用） |
+| `SYSTEM_UI_MONOCHROME` | 标记单色面板以禁用 `SYSTEM_UI_SCENE_SUPPORT`（由 1-bit 面板的板级默认配置设置） |
+| `SYSTEM_UI_SCENE_SUPPORT` | 控制动态角色与场景主题包编译（依赖 PSRAM、RGB565/RGB565A8 渲染与 `!SYSTEM_UI_MONOCHROME`） |
+| `SYSTEM_UI_DEFAULT_THEME_ID` | 编译期默认场景桌面主题 ID（依赖 `SYSTEM_UI_SCENE_SUPPORT`，默认 `"classic"`，CMake 配置期正则校验） |
 | `APP_ENABLE_CLI`、`APP_EVENT_ROUTER`、`APP_SCHEDULER`、`APP_TIME_SYNC`、`APP_MCP_SERVER` | 控制串口控制台、Event Router、调度器、时间同步与 MCP 服务编译 |
 | `APP_MCP_DEVELOPMENT`、`APP_MCP_STACK_PSRAM` | 启用局域网 MCP 远程开发工具；将 12 KiB MCP HTTP 栈置于 PSRAM |
 | `APP_LUA_MODULE_*`、`APP_LUA_DRIVER_*` | 选择编入固件的 Lua 模块与硬件外设驱动 |

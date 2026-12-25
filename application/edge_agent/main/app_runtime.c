@@ -47,6 +47,8 @@
 #define APP_PATH_LEN               64
 #define APP_FILE_PATH_LEN          96
 #define APP_START_CLEANUP_MS       15000
+#define APP_REMOVE_STOP_POLL_COUNT 10
+#define APP_REMOVE_STOP_POLL_MS    50
 #define APP_STARTUP_EVENT_SOURCE   "app"      // Wire value matched by deployed router rules
 #define APP_STARTUP_EVENT_TYPE     "startup"
 #define APP_STARTUP_EVENT_KEY      "boot_completed"
@@ -859,6 +861,76 @@ esp_err_t app_runtime_reload_skills(app_runtime_handle_t rt)
         return ESP_ERR_INVALID_STATE;
     }
     esp_err_t err = claw_agent_skills_reload();
+    claw_lifecycle_release(rt->lifecycle);
+    return err;
+}
+
+typedef struct {
+    const char *app_id;
+    bool found;
+    bool removable;
+} app_remove_lookup_t;
+
+static esp_err_t app_remove_lookup_cb(const app_registry_entry_t *entry, void *user_ctx)
+{
+    app_remove_lookup_t *lookup = user_ctx;
+    if (!entry || !lookup || !entry->app_id || !lookup->app_id) {
+        return ESP_OK;
+    }
+    if (strcmp(entry->app_id, lookup->app_id) == 0) {
+        lookup->found = true;
+        lookup->removable = (entry->manage_mode == APP_REGISTRY_MANAGE_MODE_RUNTIME);
+        return ESP_ERR_NOT_FINISHED;
+    }
+    return ESP_OK;
+}
+
+esp_err_t app_runtime_remove_app(app_runtime_handle_t rt, const char *app_id)
+{
+    if (!rt || !app_id || !app_id[0]) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!claw_lifecycle_acquire(rt->lifecycle)) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t err = ESP_OK;
+    app_remove_lookup_t lookup = {.app_id = app_id};
+    esp_err_t lookup_err = app_registry_foreach(app_remove_lookup_cb, &lookup);
+    if (lookup_err != ESP_OK && lookup_err != ESP_ERR_NOT_FINISHED) {
+        claw_lifecycle_release(rt->lifecycle);
+        return lookup_err;
+    }
+    if (!lookup.found) {
+        claw_lifecycle_release(rt->lifecycle);
+        return ESP_ERR_NOT_FOUND;
+    }
+    if (!lookup.removable) {
+        claw_lifecycle_release(rt->lifecycle);
+        return ESP_ERR_INVALID_STATE;
+    }
+    if (rt->apps) {
+        esp_err_t stop_err = claw_app_service_stop(rt->apps, app_id, claw_app_service_desktop_context(), NULL, 0);
+        if (stop_err != ESP_OK && stop_err != ESP_ERR_NOT_FOUND) {
+            claw_lifecycle_release(rt->lifecycle);
+            return stop_err;
+        }
+        if (stop_err == ESP_OK) {
+            for (int i = 0; i < APP_REMOVE_STOP_POLL_COUNT; ++i) {
+                vTaskDelay(pdMS_TO_TICKS(APP_REMOVE_STOP_POLL_MS));
+                if (claw_app_service_stop(rt->apps, app_id, claw_app_service_desktop_context(), NULL, 0) == ESP_ERR_NOT_FOUND) {
+                    break;
+                }
+            }
+        }
+    }
+#if CONFIG_APP_PKG
+    if (rt->pkg) {
+        err = app_pkg_remove_app(rt->pkg, app_id);
+    } else
+#endif
+    {
+        err = rt->apps ? claw_app_service_remove(rt->apps, app_id, NULL) : ESP_ERR_INVALID_STATE;
+    }
     claw_lifecycle_release(rt->lifecycle);
     return err;
 }

@@ -305,6 +305,13 @@ esp_err_t app_pkg_apply_credential(app_pkg_handle_t handle, const skills_lab_set
     return claw_pkg_set_credential(handle->pkg, settings->skills_lab_token, settings->skills_lab_account);
 }
 
+esp_err_t app_pkg_remove_app(app_pkg_handle_t handle, const char *app_id)
+{
+    ESP_RETURN_ON_FALSE(handle && app_id && app_id[0], ESP_ERR_INVALID_ARG, TAG, "invalid args");
+    uint32_t job = 0;
+    return claw_pkg_remove(handle->pkg, CLAW_PKG_KIND_APP, app_id, &job);
+}
+
 /* --- Service --- */
 
 static esp_err_t data_free_space(void *ctx, uint64_t *free_bytes)

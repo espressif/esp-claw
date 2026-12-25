@@ -28,7 +28,7 @@ devices:
         dc_gpio_num: -1
         spi_mode: 0
         pclk_hz: 40000000
-        trans_queue_depth: 2
+        trans_queue_depth: 4
         lcd_cmd_bits: 32
         flags:
           quad_mode: true

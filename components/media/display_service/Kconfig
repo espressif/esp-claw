@@ -1,5 +1,14 @@
 menu "Display service"
 
+    config DISPLAY_SERVICE_DEFAULT_BUFFER_LINES
+        int "Default LVGL draw buffer height in lines"
+        default 40
+        range 10 240
+        help
+            Default number of display lines per LVGL partial draw buffer when
+            a caller passes buffer_lines = 0. Lower this on wide SPI3 panels
+            so each strip fits within a single 32 KB DMA transfer and internal RAM.
+
     config DISPLAY_SERVICE_PIN_TASKS_TO_CPU0
         bool "Pin LVGL and the system UI event task to CPU0"
         help
@@ -23,14 +32,38 @@ menu "Display service"
             Round LVGL invalidated Y coordinates to a power-of-two pixel boundary
             before rendering. Set to 2 for panels like CO5300.
 
-    config DISPLAY_SERVICE_RAW_TE_GPIO
-        int "RAW mode TE synchronization GPIO (-1 to disable)"
-        depends on SOC_PCNT_SUPPORTED
+    config DISPLAY_SERVICE_TE_GPIO
+        int "Panel TE synchronization GPIO (-1 to disable)"
         default -1
         range -1 127
         help
-            GPIO connected to the panel TE (tearing effect) output for RAW mode
-            scan synchronization via PCNT. Set to -1 to disable.
+            GPIO connected to the panel TE (tearing effect) output. Set to -1
+            if the panel has no TE signal wired.
+
+    config DISPLAY_SERVICE_RAW_TE_SYNC
+        bool "Enable RAW mode TE scan synchronization"
+        depends on DISPLAY_SERVICE_TE_GPIO >= 0 && SOC_PCNT_SUPPORTED
+        default y
+        help
+            Use PCNT on the panel TE GPIO to synchronize RAW (dummy draw)
+            screen updates with the panel scanout.
+
+    config DISPLAY_SERVICE_LVGL_TE_SYNC
+        bool "Enable LVGL TE synchronization"
+        depends on DISPLAY_SERVICE_TE_GPIO >= 0 && SPIRAM
+        default n
+        help
+            Use the panel TE GPIO for LVGL ASYNC_FULL tear avoidance on
+            SPI/QSPI panels with PSRAM.
+
+    config DISPLAY_SERVICE_LVGL_TE_BOUNCE_ROWS
+        int "LVGL TE async bounce buffer height in lines"
+        depends on DISPLAY_SERVICE_LVGL_TE_SYNC
+        default 32
+        range 8 64
+        help
+            Height in rows of each internal DMA bounce buffer used when streaming
+            the PSRAM staging frame to SPI panels without SCT (e.g. ESP32-S31 SPI3).
 
     choice DISPLAY_SERVICE_FLUSH_WAIT_MODE
         prompt "LVGL flush completion wait strategy"

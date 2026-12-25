@@ -80,6 +80,7 @@ devices:
         dc_gpio_num: 4
         spi_mode: 0
         pclk_hz: 40000000
+        trans_queue_depth: 4
         flags:
           sio_mode: true                 # Single line mode
 

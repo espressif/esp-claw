@@ -20,6 +20,8 @@ CONFIG_SPIRAM_SPEED_80M=y
 
 # Enable display_lcd device support for the custom RLCD panel
 CONFIG_ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT=y
+# The custom driver accepts RGB565 but converts the frame to a 1-bit panel.
+CONFIG_SYSTEM_UI_MONOCHROME=y
 
 # Size-optimised build; move FreeRTOS and ring-buffer code out of IRAM to free
 # space for the LCD framebuffer, and reduce Wi-Fi IRAM usage similarly.

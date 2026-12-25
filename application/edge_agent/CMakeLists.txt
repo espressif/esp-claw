@@ -12,13 +12,55 @@ endif()
 include("${CMAKE_SOURCE_DIR}/../../tools/cmake/firmware_version.cmake")
 project(edge_agent)
 
+if(CONFIG_COMPILER_OPTIMIZATION_SIZE)
+    if(TARGET idf::lvgl__lvgl)
+        idf_component_get_property(lvgl_dir lvgl__lvgl COMPONENT_DIR)
+        set(lvgl_hot_candidates
+            "${lvgl_dir}/src/draw/sw/blend/lv_draw_sw_blend.c"
+            "${lvgl_dir}/src/draw/sw/lv_draw_sw_img.c"
+            "${lvgl_dir}/src/draw/sw/lv_draw_sw_mask.c"
+            "${lvgl_dir}/src/draw/sw/lv_draw_sw_fill.c"
+            "${lvgl_dir}/src/draw/sw/lv_draw_sw_letter.c"
+            "${lvgl_dir}/src/draw/sw/lv_draw_sw_utils.c"
+            "${lvgl_dir}/src/misc/lv_color.c")
+        if(CONFIG_LV_COLOR_DEPTH EQUAL 16)
+            list(APPEND lvgl_hot_candidates "${lvgl_dir}/src/draw/sw/blend/lv_draw_sw_blend_to_rgb565.c")
+        elseif(CONFIG_LV_COLOR_DEPTH EQUAL 24)
+            list(APPEND lvgl_hot_candidates "${lvgl_dir}/src/draw/sw/blend/lv_draw_sw_blend_to_rgb888.c")
+        endif()
+        set(lvgl_hot_sources)
+        foreach(src IN LISTS lvgl_hot_candidates)
+            if(EXISTS "${src}")
+                list(APPEND lvgl_hot_sources "${src}")
+            endif()
+        endforeach()
+        if(lvgl_hot_sources)
+            # Override global -Os only for the active-depth LVGL software render hot paths.
+            # Pass DIRECTORY so the property applies to lvgl__lvgl's subdirectory scope.
+            set_property(SOURCE ${lvgl_hot_sources}
+                DIRECTORY "${lvgl_dir}"
+                APPEND PROPERTY COMPILE_OPTIONS "-O2")
+        endif()
+    endif()
+
+    if(TARGET idf::espressif__esp_lvgl_adapter)
+        idf_component_get_property(lvgl_adapter_dir espressif__esp_lvgl_adapter COMPONENT_DIR)
+        set(lvgl_adapter_hot_src "${lvgl_adapter_dir}/src/display/bridge/v9/lvgl_bridge_v9.c")
+        if(EXISTS "${lvgl_adapter_hot_src}")
+            set_property(SOURCE "${lvgl_adapter_hot_src}"
+                DIRECTORY "${lvgl_adapter_dir}"
+                APPEND PROPERTY COMPILE_OPTIONS "-O2")
+        endif()
+    endif()
+endif()
+
 set(EDGE_AGENT_FATFS_IMAGE_ROOT "${CMAKE_SOURCE_DIR}/fatfs_image")
 set(EDGE_AGENT_FATFS_SOURCE_ROOT "${EDGE_AGENT_FATFS_IMAGE_ROOT}/storage")
 set(EDGE_AGENT_FATFS_BUILD_ROOT "${CMAKE_BINARY_DIR}/fatfs_image")
 set(EDGE_AGENT_FATFS_SYSTEM_SOURCE_ROOT "${EDGE_AGENT_FATFS_IMAGE_ROOT}/system")
 set(EDGE_AGENT_FATFS_SYSTEM_BUILD_ROOT "${CMAKE_BINARY_DIR}/system_fs_image")
 set(EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS "")
-if(CONFIG_SYSTEM_UI_SCENE_SUPPORT)
+if(CONFIG_APP_SYSTEM_UI_ENABLE AND CONFIG_SYSTEM_UI_SCENE_SUPPORT)
     idf_component_get_property(system_ui_dir system_ui COMPONENT_DIR)
     # Install built-in scenes before board overlays, independently of Lua.
     list(APPEND EDGE_AGENT_FATFS_SYSTEM_COPY_COMMANDS

@@ -33,11 +33,6 @@ menu "App Config"
             Lua LVGL scripts switch screens inside this runtime instead of
             initializing LVGL directly.
 
-    # The custom driver accepts RGB565 but converts the frame to a 1-bit panel.
-    config APP_SYSTEM_UI_MONOCHROME
-        bool
-        default y if ESP_BOARD_WAVESHARE_ESP32_S3_RLCD_4_2
-
     config APP_FS_REQUIRE_BOARD_STORAGE
         bool "Require board-managed DATA storage"
         default n

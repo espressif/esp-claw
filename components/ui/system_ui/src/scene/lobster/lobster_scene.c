@@ -18,6 +18,7 @@
 struct lobster_scene {
     lobster_raster_t raster;
     const uint8_t *attachment;
+    bool hide_antennae;
 };
 typedef struct {
     float y, tilt, sx, sy, far, near, head, mid, tip;
@@ -153,13 +154,14 @@ static void draw_character(lobster_scene_t *scene, lobster_pose_t state, float t
         lobster_raster_ellipse(r, world, foot_x[i], foot_y[i] + dy, 27.29f, 27.29f, red, outline, 1.4f * ui, 256);
     }
     lobster_raster_ellipse(r, world, 905.71f, 940.82f, 271.17f, 271.17f, body, outline, 1.4f * ui, 256);
+    if (!scene->hide_antennae) {
+        lobster_raster_mesh(r, &lobster_antenna_left, part(world, 769, 763, p.antenna_l, 0, 0), warm, outline, 1.4f * ui, 256);
+        lobster_raster_mesh(r, &lobster_antenna_right, part(world, 916, 767, p.antenna_r, 0, 0), warm, outline, 1.4f * ui, 256);
+    }
     if (scene->attachment) {
         // Map the attachment canvas to the same head transform as the eyes.
         const lobster_matrix_t anchor = {10, 0, 0, 10, 450, 300};
         lobster_raster_attachment(r, lobster_compose(world, anchor), scene->attachment);
-    } else {
-        lobster_raster_mesh(r, &lobster_antenna_left, part(world, 769, 763, p.antenna_l, 0, 0), warm, outline, 1.4f * ui, 256);
-        lobster_raster_mesh(r, &lobster_antenna_right, part(world, 916, 767, p.antenna_r, 0, 0), warm, outline, 1.4f * ui, 256);
     }
     for (unsigned i = 0; i < 2; ++i) {
         float x = i ? 889.33f : 729.97f, y = 774.56f;
@@ -194,10 +196,14 @@ void lobster_scene_destroy(lobster_scene_t *scene)
     free(scene);
 }
 
-void lobster_scene_set_artwork(lobster_scene_t *scene, uint8_t *alpha, const uint8_t *attachment)
+void lobster_scene_set_artwork(lobster_scene_t *scene, uint8_t *alpha, const uint8_t *attachment, bool hide_antennae)
 {
+    if (!scene) {
+        return;
+    }
     scene->raster.alpha = alpha;
     scene->attachment = attachment;
+    scene->hide_antennae = hide_antennae;
 }
 
 bool lobster_scene_render(lobster_scene_t *scene, uint16_t *pixels, size_t count,

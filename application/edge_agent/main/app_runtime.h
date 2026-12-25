@@ -64,6 +64,9 @@ esp_err_t app_runtime_time_changed(app_runtime_handle_t handle);
 // Refresh the Agent skill registry from disk; ESP_ERR_INVALID_STATE while the runtime is stopped.
 esp_err_t app_runtime_reload_skills(app_runtime_handle_t handle);
 
+// Remove a writable App; stops a desktop-owned running instance first when present.
+esp_err_t app_runtime_remove_app(app_runtime_handle_t handle, const char *app_id);
+
 #ifdef __cplusplus
 }
 #endif
