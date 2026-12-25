@@ -47,6 +47,9 @@ claw_service_ref_handle_t app_pkg_get_ref(app_pkg_handle_t handle);
 // Replace the store credential after its settings changed; does not save it again.
 esp_err_t app_pkg_apply_credential(app_pkg_handle_t handle, const skills_lab_settings_t *settings);
 
+// Queue removal of a writable App and drop any matching store receipt.
+esp_err_t app_pkg_remove_app(app_pkg_handle_t handle, const char *app_id);
+
 // Cancel jobs, join the worker and drain reference borrowers; call before the Agent and App service stop.
 esp_err_t app_pkg_stop(app_pkg_handle_t handle, uint32_t timeout_ms);
 

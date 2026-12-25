@@ -36,6 +36,8 @@ typedef struct system_ui_launcher_app_t {
     uint16_t icon_side;
     uint16_t icon_radius;
     int order;
+    bool removable;
+    bool background;
     struct system_ui_launcher_app_t *next;
 } system_ui_launcher_app_t;
 
@@ -50,18 +52,15 @@ typedef struct {
     uint8_t cols;
 } system_ui_launcher_layout_t;
 
-typedef struct {
-    int32_t x;
-    int32_t y;
-    uint32_t scale;
-    int32_t scaled_w;
-    int32_t scaled_h;
-    int32_t header_pad;
-    int32_t header_y;
-    int32_t grid_top;
-} system_ui_launcher_header_layout_t;
-
 typedef void (*system_ui_launcher_tap_cb_t)(const system_ui_launcher_app_t *app, void *ctx);
+typedef void (*system_ui_launcher_long_press_cb_t)(const system_ui_launcher_app_t *app, void *ctx);
+
+typedef struct {
+    system_ui_launcher_tap_cb_t on_tap;
+    void *tap_ctx;
+    system_ui_launcher_long_press_cb_t on_long_press;
+    void *long_press_ctx;
+} system_ui_launcher_callbacks_t;
 
 typedef struct {
     system_ui_launcher_layout_t layout;
@@ -69,16 +68,15 @@ typedef struct {
     size_t app_count;
     system_ui_launcher_page_t *pages;
     size_t page_count;
+    lv_obj_t *tileview;
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
     lv_image_dsc_t header_dsc;
-    uint8_t *header_scaled_data;
 #endif
     system_ui_launcher_tap_cb_t on_tap;
     void *tap_ctx;
+    system_ui_launcher_long_press_cb_t on_long_press;
+    void *long_press_ctx;
 } system_ui_launcher_t;
-
-system_ui_launcher_header_layout_t system_ui_launcher_compute_header_layout(
-    int32_t width, int32_t height, const lv_font_t *label_font, bool scene);
 
 esp_err_t system_ui_launcher_load_locked(system_ui_launcher_t *launcher,
                                          uint32_t width,
@@ -90,8 +88,7 @@ esp_err_t system_ui_launcher_create_pages_locked(system_ui_launcher_t *launcher,
                                                  uint32_t height,
                                                  const system_ui_fonts_t *fonts,
                                                  const system_ui_home_theme_t *theme,
-                                                 system_ui_launcher_tap_cb_t on_tap,
-                                                 void *tap_ctx);
+                                                 const system_ui_launcher_callbacks_t *callbacks);
 void system_ui_launcher_apply_theme_locked(system_ui_launcher_t *launcher,
                                            uint32_t width,
                                            uint32_t height,
@@ -99,6 +96,8 @@ void system_ui_launcher_apply_theme_locked(system_ui_launcher_t *launcher,
                                            const system_ui_home_theme_t *theme);
 /* Caller must delete the owning tileview/screen before calling load_locked or destroy_pages_locked. */
 void system_ui_launcher_destroy_pages_locked(system_ui_launcher_t *launcher);
+/* Free non-LVGL allocations after the owning display has already been torn down. */
+void system_ui_launcher_release_detached(system_ui_launcher_t *launcher);
 size_t system_ui_launcher_app_count(const system_ui_launcher_t *launcher);
 lv_obj_t *system_ui_launcher_first_tile(const system_ui_launcher_t *launcher);
 

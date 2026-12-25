@@ -142,10 +142,19 @@ typedef struct {
 typedef void (*system_ui_launcher_select_cb_t)(const system_ui_launcher_item_t *item, void *user_ctx);
 
 /**
+ * @brief Callback invoked on the UI event task when a removable launcher item is deleted
+ *
+ * @param[in] item      Launcher item descriptor to remove (borrowed for the callback duration)
+ * @param[in] user_ctx  Opaque context registered with system_ui_set_callbacks()
+ */
+typedef void (*system_ui_launcher_remove_cb_t)(const system_ui_launcher_item_t *item, void *user_ctx);
+
+/**
  * @brief Integration callbacks registered via system_ui_set_callbacks()
  */
 typedef struct {
     system_ui_launcher_select_cb_t on_launcher_select; /*!< Invoked when a launcher item is tapped */
+    system_ui_launcher_remove_cb_t on_launcher_remove; /*!< Optional callback invoked when a removable launcher item is deleted */
 } system_ui_callbacks_t;
 
 #ifdef __cplusplus

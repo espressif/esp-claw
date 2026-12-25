@@ -14,6 +14,7 @@
 #include "home_network.h"
 #include "home_theme.h"
 #include "launcher.h"
+#include "launcher_menu.h"
 #include "lvgl.h"
 #include "sdkconfig.h"
 #include "system_ui_private.h"
@@ -33,6 +34,8 @@ typedef struct {
     void *next_theme_ctx;
     system_ui_launcher_tap_cb_t on_launcher_tap;
     void *launcher_tap_ctx;
+    system_ui_launcher_tap_cb_t on_launcher_remove;
+    void *launcher_remove_ctx;
     system_ui_agent_activity_cb_t get_agent_activity;
     void *agent_activity_ctx;
 } system_ui_home_hooks_t;
@@ -56,6 +59,7 @@ typedef struct {
     system_ui_home_scene_view_t scene_view;
 #endif
     system_ui_launcher_t launcher;
+    system_ui_launcher_menu_t launcher_menu;
     system_ui_home_hooks_t hooks;
     system_ui_network_snapshot_t network;
     system_ui_language_t language;
@@ -69,6 +73,8 @@ typedef struct {
 
 esp_err_t system_ui_home_create_locked(system_ui_home_t *home);
 void system_ui_home_delete_locked(system_ui_home_t *home);
+/* Free non-LVGL allocations after the owning display has already been torn down. */
+void system_ui_home_release_detached(system_ui_home_t *home);
 void system_ui_home_update_status_locked(system_ui_home_t *home);
 void system_ui_home_sync_visibility_locked(system_ui_home_t *home);
 void system_ui_home_set_network_locked(system_ui_home_t *home, const system_ui_network_snapshot_t *network);

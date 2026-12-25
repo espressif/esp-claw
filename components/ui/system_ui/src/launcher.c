@@ -16,6 +16,7 @@
 #include "esp_log.h"
 #include "launcher_icon.h"
 #include "src/misc/cache/instance/lv_image_cache.h"
+#include "system_ui.h"
 #include "vibration_feedback.h"
 
 #define SYSTEM_UI_LAUNCHER_MAX_ROWS 4
@@ -30,7 +31,6 @@
 #define SYSTEM_UI_LAUNCHER_ICON_MAX_RADIUS 20
 #define SYSTEM_UI_LAUNCHER_TITLE_BG_OPA LV_OPA_60
 #define SYSTEM_UI_LAUNCHER_TITLE_RADIUS 8
-#define SYSTEM_UI_LAUNCHER_HEADER_SNAP_MAX_SCALE 288U /* 1.125x in LV_SCALE_NONE (256) units */
 
 static const int32_t s_launcher_min_icon_side = 48;
 static const int32_t s_launcher_max_icon_side = 96;
@@ -51,6 +51,7 @@ typedef struct {
 typedef struct {
     system_ui_launcher_t *launcher;
     system_ui_launcher_app_t *app;
+    bool long_pressed;
 } system_ui_launcher_card_ctx_t;
 
 static int32_t launcher_scene_header_y(int32_t height)
@@ -69,50 +70,6 @@ static int32_t launcher_grid_top(int32_t width, int32_t height, const lv_font_t 
         *out_line_h = line_h;
     }
     return system_ui_max_i32(header_h + margin / 3, launcher_scene_header_y(height) + line_h);
-}
-
-system_ui_launcher_header_layout_t system_ui_launcher_compute_header_layout(
-    int32_t width, int32_t height, const lv_font_t *label_font, bool scene)
-{
-    int32_t short_side = system_ui_min_i32(width, height);
-    int32_t margin = system_ui_clamp_i32(short_side / 15, 14, 30);
-    int32_t header_pad = scene ? short_side / 8 : system_ui_clamp_i32(short_side / 16, 14, 30);
-    int32_t header_y = scene ? launcher_scene_header_y(height) : system_ui_clamp_i32(short_side / 28, 8, 16);
-    int32_t line_h = 0;
-    int32_t grid_top = launcher_grid_top(width, height, label_font, &line_h);
-
-    // Reserve space for two-digit page counts (e.g. "10/16") and fallback fonts.
-    int32_t page_reserved = header_pad + system_ui_max_i32(line_h * 3, 52) + 8;
-    int32_t avail_left = margin;
-    int32_t avail_right = width - page_reserved;
-    int32_t max_w = system_ui_max_i32(1, avail_right - avail_left);
-    int32_t max_h = system_ui_max_i32(1, grid_top - 4);
-    uint32_t scale_w = (uint32_t)max_w * LV_SCALE_NONE / SYSTEM_UI_LAUNCHER_HEADER_WIDTH;
-    uint32_t scale_h = (uint32_t)max_h * LV_SCALE_NONE / SYSTEM_UI_LAUNCHER_HEADER_HEIGHT;
-    uint32_t scale = scale_w < scale_h ? scale_w : scale_h;
-    if (scale == 0) {
-        scale = 1;
-    }
-    // Snap small upscales near 1:1 to native size to avoid per-frame software resampling.
-    if (scale > LV_SCALE_NONE && scale <= SYSTEM_UI_LAUNCHER_HEADER_SNAP_MAX_SCALE) {
-        scale = LV_SCALE_NONE;
-    }
-    int32_t scaled_w = (int32_t)((uint32_t)SYSTEM_UI_LAUNCHER_HEADER_WIDTH * scale / LV_SCALE_NONE);
-    int32_t scaled_h = (int32_t)((uint32_t)SYSTEM_UI_LAUNCHER_HEADER_HEIGHT * scale / LV_SCALE_NONE);
-    int32_t x = system_ui_clamp_i32((width - scaled_w) / 2, avail_left,
-                                    system_ui_max_i32(avail_left, avail_right - scaled_w));
-    int32_t y = system_ui_clamp_i32(header_y + (line_h - scaled_h) / 2, 0,
-                                    system_ui_max_i32(0, max_h - scaled_h));
-    return (system_ui_launcher_header_layout_t) {
-        .x = x,
-        .y = y,
-        .scale = scale,
-        .scaled_w = scaled_w,
-        .scaled_h = scaled_h,
-        .header_pad = header_pad,
-        .header_y = header_y,
-        .grid_top = grid_top,
-    };
 }
 
 static system_ui_launcher_grid_t launcher_compute_grid(int32_t width, int32_t height, const lv_font_t *label_font)
@@ -264,8 +221,6 @@ static void launcher_clear_header_dsc(system_ui_launcher_t *launcher)
             0
         };
     }
-    free(launcher->header_scaled_data);
-    launcher->header_scaled_data = NULL;
 #else
     (void)launcher;
 #endif
@@ -379,6 +334,8 @@ static esp_err_t launcher_add_entry(const app_registry_entry_t *entry, void *use
         return ESP_OK;
     }
     app->order = entry->order;
+    app->removable = (entry->manage_mode == APP_REGISTRY_MANAGE_MODE_RUNTIME);
+    app->background = entry->background;
     if (entry->args_json && strlcpy(app->args_json, entry->args_json, sizeof(app->args_json)) >= sizeof(app->args_json)) {
         ESP_LOGW(SYSTEM_UI_TAG, "skip launcher app with long args: id=%s", entry->app_id);
         free(app);
@@ -428,16 +385,41 @@ esp_err_t system_ui_launcher_load_locked(system_ui_launcher_t *launcher,
 
 static void launcher_card_event_cb(lv_event_t *event)
 {
-    if (lv_event_get_code(event) == LV_EVENT_DELETE) {
-        system_ui_launcher_card_ctx_t *ctx = lv_event_get_user_data(event);
-        free(ctx);
-        return;
-    }
-    if (lv_event_get_code(event) != LV_EVENT_CLICKED) {
-        return;
-    }
+    lv_event_code_t code = lv_event_get_code(event);
     system_ui_launcher_card_ctx_t *ctx = lv_event_get_user_data(event);
-    if (ctx && ctx->launcher && ctx->launcher->on_tap && ctx->app) {
+    if (code == LV_EVENT_DELETE) {
+        free(ctx);
+        ctx = NULL;
+        return;
+    }
+    if (!ctx) {
+        return;
+    }
+    if (code == LV_EVENT_PRESSED) {
+        ctx->long_pressed = false;
+        return;
+    }
+    if (code == LV_EVENT_LONG_PRESSED) {
+        // Always suppress the trailing release click even if tileview is still scrolling.
+        ctx->long_pressed = true;
+        if (ctx->launcher && ctx->app && (!ctx->launcher->tileview || !lv_obj_is_scrolling(ctx->launcher->tileview))) {
+            system_ui_click_feedback();
+            if (ctx->launcher->on_long_press) {
+                ctx->launcher->on_long_press(ctx->app, ctx->launcher->long_press_ctx);
+            }
+        }
+        return;
+    }
+    if (code != LV_EVENT_CLICKED) {
+        return;
+    }
+    // Suppress the release click and trailing click feedback after a long-press action.
+    if (ctx->long_pressed) {
+        ctx->long_pressed = false;
+        lv_event_stop_processing(event);
+        return;
+    }
+    if (ctx->launcher && ctx->launcher->on_tap && ctx->app) {
         ctx->launcher->on_tap(ctx->app, ctx->launcher->tap_ctx);
     }
 }
@@ -483,7 +465,9 @@ static esp_err_t launcher_create_app_card(system_ui_launcher_t *launcher,
     }
     ctx->launcher = launcher;
     ctx->app = app;
-    if (!lv_obj_add_event_cb(card, launcher_card_event_cb, LV_EVENT_CLICKED, ctx) ||
+    if (!lv_obj_add_event_cb(card, launcher_card_event_cb, LV_EVENT_PRESSED, ctx) ||
+            !lv_obj_add_event_cb(card, launcher_card_event_cb, LV_EVENT_LONG_PRESSED, ctx) ||
+            !lv_obj_add_event_cb(card, launcher_card_event_cb, LV_EVENT_CLICKED, ctx) ||
             !lv_obj_add_event_cb(card, launcher_card_event_cb, LV_EVENT_DELETE, ctx)) {
         lv_obj_remove_event_cb_with_user_data(card, launcher_card_event_cb, ctx);
         free(ctx);
@@ -505,12 +489,6 @@ static esp_err_t launcher_create_app_card(system_ui_launcher_t *launcher,
             goto fail;
         }
         lv_image_set_src(image, icon);
-        if (icon->header.w > 0 && icon->header.h > 0) {
-            int32_t max_dim = system_ui_max_i32((int32_t)icon->header.w, (int32_t)icon->header.h);
-            if (max_dim != grid->icon) {
-                lv_image_set_scale(image, (uint32_t)(grid->icon * LV_SCALE_NONE / max_dim));
-            }
-        }
         lv_obj_align(image, LV_ALIGN_TOP_MID, 0, 0);
         lv_obj_remove_flag(image, LV_OBJ_FLAG_CLICKABLE);
     } else {
@@ -596,54 +574,36 @@ void system_ui_launcher_apply_theme_locked(system_ui_launcher_t *launcher,
     lv_color_t icon_bg = system_ui_color(palette.surface);
     lv_color_t icon_border = system_ui_color(palette.border);
     lv_color_t title_bg = system_ui_color(palette.backdrop);
-    system_ui_launcher_header_layout_t decor_layout = system_ui_launcher_compute_header_layout(
-                                                          (int32_t)width, (int32_t)height, system_ui_fonts_launcher(fonts), scene);
+    int32_t short_side = system_ui_min_i32((int32_t)width, (int32_t)height);
+    int32_t header_pad = scene ? short_side / 8 : system_ui_clamp_i32(short_side / 16, 14, 30);
+    int32_t header_y = scene ? launcher_scene_header_y((int32_t)height) : system_ui_clamp_i32(short_side / 28, 8, 16);
+    (void)fonts;
 
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
     // Drop the previous cached entry before rebinding header images to the new theme buffer.
     launcher_clear_header_dsc(launcher);
     const lv_image_dsc_t *header_src = NULL;
     uint32_t header_scale = LV_SCALE_NONE;
-    if (scene && theme && theme->launcher_header) {
-        if (decor_layout.scale != LV_SCALE_NONE && decor_layout.scaled_w > 0 && decor_layout.scaled_h > 0 &&
-                decor_layout.scaled_w <= UINT16_MAX && decor_layout.scaled_h <= UINT16_MAX) {
-            size_t scaled_bytes = 0;
-            // Pre-scale once at theme commit so tile swipes draw the header 1:1 without software resampling.
-            if (system_ui_launcher_scale_rgb565a8(theme->launcher_header,
-                                                  SYSTEM_UI_LAUNCHER_HEADER_WIDTH,
-                                                  SYSTEM_UI_LAUNCHER_HEADER_HEIGHT,
-                                                  (uint16_t)decor_layout.scaled_w,
-                                                  (uint16_t)decor_layout.scaled_h,
-                                                  &launcher->header_scaled_data,
-                                                  &scaled_bytes) == ESP_OK) {
-                launcher->header_dsc = (lv_image_dsc_t) {
-                    .header = {
-                        .magic = LV_IMAGE_HEADER_MAGIC,
-                        .cf = LV_COLOR_FORMAT_RGB565A8,
-                        .w = (uint32_t)decor_layout.scaled_w,
-                        .h = (uint32_t)decor_layout.scaled_h,
-                        .stride = (uint32_t)decor_layout.scaled_w * sizeof(uint16_t),
-                    },
-                    .data = launcher->header_scaled_data,
-                    .data_size = (uint32_t)scaled_bytes,
-                };
-                header_scale = LV_SCALE_NONE;
-            }
-        }
-        if (!launcher->header_dsc.data) {
-            launcher->header_dsc = (lv_image_dsc_t) {
-                .header = {
-                    .magic = LV_IMAGE_HEADER_MAGIC,
-                    .cf = LV_COLOR_FORMAT_RGB565A8,
-                    .w = SYSTEM_UI_LAUNCHER_HEADER_WIDTH,
-                    .h = SYSTEM_UI_LAUNCHER_HEADER_HEIGHT,
-                    .stride = SYSTEM_UI_LAUNCHER_HEADER_WIDTH * sizeof(uint16_t),
-                },
-                .data = theme->launcher_header,
-                .data_size = SYSTEM_UI_LAUNCHER_HEADER_BYTES,
-            };
-            header_scale = decor_layout.scale;
-        }
+    if (scene && theme && theme->launcher_header && theme->launcher_header_width > 0 && theme->launcher_header_height > 0) {
+        uint32_t header_w = theme->launcher_header_width;
+        uint32_t header_h = theme->launcher_header_height;
+        uint32_t side = (uint32_t)system_ui_max_i32((int32_t)width, (int32_t)height);
+        uint32_t expected_h = (SYSTEM_UI_LAUNCHER_HEADER_HEIGHT * side + SYSTEM_UI_LAUNCHER_HEADER_WIDTH - 1U) /
+                              SYSTEM_UI_LAUNCHER_HEADER_WIDTH;
+        header_scale = (header_w == width && header_h == expected_h)
+                       ? LV_SCALE_NONE
+                       : (side * LV_SCALE_NONE + SYSTEM_UI_LAUNCHER_HEADER_WIDTH - 1U) / SYSTEM_UI_LAUNCHER_HEADER_WIDTH;
+        launcher->header_dsc = (lv_image_dsc_t) {
+            .header = {
+                .magic = LV_IMAGE_HEADER_MAGIC,
+                .cf = LV_COLOR_FORMAT_RGB565A8,
+                .w = header_w,
+                .h = header_h,
+                .stride = header_w * sizeof(uint16_t),
+            },
+            .data = theme->launcher_header,
+            .data_size = header_w * header_h * (sizeof(uint16_t) + sizeof(uint8_t)),
+        };
         header_src = &launcher->header_dsc;
     }
 #endif
@@ -658,8 +618,9 @@ void system_ui_launcher_apply_theme_locked(system_ui_launcher_t *launcher,
         if (page->decor_image) {
             lv_image_set_src(page->decor_image, header_src);
             if (header_src) {
-                lv_obj_set_pos(page->decor_image, decor_layout.x, decor_layout.y);
+                lv_image_set_pivot(page->decor_image, (int32_t)header_src->header.w / 2, 0);
                 lv_image_set_scale(page->decor_image, header_scale);
+                lv_obj_align(page->decor_image, LV_ALIGN_TOP_MID, 0, 0);
                 lv_obj_remove_flag(page->decor_image, LV_OBJ_FLAG_HIDDEN);
             } else {
                 lv_image_set_scale(page->decor_image, LV_SCALE_NONE);
@@ -669,7 +630,7 @@ void system_ui_launcher_apply_theme_locked(system_ui_launcher_t *launcher,
 #endif
         if (page->page_label) {
             lv_obj_set_style_text_color(page->page_label, muted, 0);
-            lv_obj_align(page->page_label, LV_ALIGN_TOP_RIGHT, -decor_layout.header_pad, decor_layout.header_y);
+            lv_obj_align(page->page_label, LV_ALIGN_TOP_RIGHT, -header_pad, header_y);
         }
         lv_obj_invalidate(page->tile);
     }
@@ -752,14 +713,16 @@ esp_err_t system_ui_launcher_create_pages_locked(system_ui_launcher_t *launcher,
                                                  uint32_t height,
                                                  const system_ui_fonts_t *fonts,
                                                  const system_ui_home_theme_t *theme,
-                                                 system_ui_launcher_tap_cb_t on_tap,
-                                                 void *tap_ctx)
+                                                 const system_ui_launcher_callbacks_t *callbacks)
 {
     if (!launcher || !tileview) {
         return ESP_ERR_INVALID_ARG;
     }
-    launcher->on_tap = on_tap;
-    launcher->tap_ctx = tap_ctx;
+    launcher->tileview = tileview;
+    launcher->on_tap = callbacks ? callbacks->on_tap : NULL;
+    launcher->tap_ctx = callbacks ? callbacks->tap_ctx : NULL;
+    launcher->on_long_press = callbacks ? callbacks->on_long_press : NULL;
+    launcher->long_press_ctx = callbacks ? callbacks->long_press_ctx : NULL;
     free(launcher->pages);
     launcher->pages = NULL;
     if (launcher->page_count == 0) {
@@ -787,9 +750,31 @@ void system_ui_launcher_destroy_pages_locked(system_ui_launcher_t *launcher)
     free(launcher->pages);
     launcher->pages = NULL;
     launcher->page_count = 0;
+    launcher->tileview = NULL;
     launcher->on_tap = NULL;
     launcher->tap_ctx = NULL;
+    launcher->on_long_press = NULL;
+    launcher->long_press_ctx = NULL;
     launcher_free_app_list(launcher);
+}
+
+void system_ui_launcher_release_detached(system_ui_launcher_t *launcher)
+{
+    if (!launcher) {
+        return;
+    }
+    free(launcher->pages);
+    launcher->pages = NULL;
+    launcher->page_count = 0;
+    system_ui_launcher_app_t *app = launcher->apps;
+    while (app) {
+        system_ui_launcher_app_t *next = app->next;
+        free(app->icon_data);
+        app->icon_data = NULL;
+        free(app);
+        app = next;
+    }
+    memset(launcher, 0, sizeof(*launcher));
 }
 
 size_t system_ui_launcher_app_count(const system_ui_launcher_t *launcher)

@@ -4,6 +4,7 @@ idf_component_register(
          "../../../src/home_screen.c"
          "../../../src/launcher.c"
          "../../../src/launcher_icon.c"
+         "../../../src/launcher_menu.c"
          "../../../src/scene/home_activity.c"
          "../../../src/scene/home_scene.c"
          "../../../src/home_network.c"

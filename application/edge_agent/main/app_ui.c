@@ -48,6 +48,20 @@ static void launcher_select(const system_ui_launcher_item_t *selection, void *ct
     }
 }
 
+static void launcher_remove(const system_ui_launcher_item_t *selection, void *ctx)
+{
+    if (!selection || !selection->id || !selection->id[0]) {
+        ESP_LOGW(TAG, "invalid launcher remove request");
+        return;
+    }
+    esp_err_t err = app_runtime_remove_app(ctx, selection->id);
+    if (err != ESP_OK) {
+        ESP_LOGE(TAG, "launcher remove failed: app=%s err=%s", selection->id, esp_err_to_name(err));
+    } else {
+        ESP_LOGI(TAG, "launcher remove requested: app=%s", selection->id);
+    }
+}
+
 esp_err_t app_ui_theme_submit(void *ctx, const char *id, uint32_t *operation)
 {
     if (!id || !ctx || !operation) {
@@ -170,6 +184,7 @@ esp_err_t app_ui_start(app_runtime_handle_t runtime, app_config_handle_t setting
     ESP_RETURN_ON_ERROR(app_config_bind(settings, system_ui_settings_schema.id, &ui_settings_ops, NULL), TAG, "bind UI settings failed");
     const system_ui_callbacks_t callbacks = {
         .on_launcher_select = launcher_select,
+        .on_launcher_remove = launcher_remove,
     };
     return system_ui_set_callbacks(&callbacks, runtime);
 }

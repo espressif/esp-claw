@@ -31,6 +31,9 @@ static uint32_t s_now_ms;
 static uint32_t s_random_number;
 static unsigned s_activity_reads;
 static unsigned s_next_theme_calls;
+static unsigned s_launcher_tap_calls;
+static unsigned s_launcher_remove_calls;
+static char s_last_removed_id[SYSTEM_UI_LAUNCHER_ID_LEN];
 static bool s_framebuffer_oom;
 static bool s_display_exclusive;
 static bool s_snapshot_busy;
@@ -106,17 +109,17 @@ esp_err_t __wrap_app_registry_foreach(app_registry_entry_cb_t cb, void *user_ctx
         return __real_app_registry_foreach(cb, user_ctx);
     }
     static const app_registry_entry_t entries[] = {
-        {.app_id = "app_01", .display_name = "One", .entry = "/apps/01/main.lua", .order = 1, .visible = true},
-        {.app_id = "app_02", .display_name = "Two", .entry = "/apps/02/main.lua", .order = 2, .visible = true},
-        {.app_id = "app_03", .display_name = "Three", .entry = "/apps/03/main.lua", .order = 3, .visible = true},
-        {.app_id = "app_04", .display_name = "Four", .entry = "/apps/04/main.lua", .order = 4, .visible = true},
-        {.app_id = "app_05", .display_name = "Five", .entry = "/apps/05/main.lua", .order = 5, .visible = true},
-        {.app_id = "app_06", .display_name = "Six", .entry = "/apps/06/main.lua", .order = 6, .visible = true},
-        {.app_id = "app_07", .display_name = "Seven", .entry = "/apps/07/main.lua", .order = 7, .visible = true},
-        {.app_id = "app_08", .display_name = "Eight", .entry = "/apps/08/main.lua", .order = 8, .visible = true},
-        {.app_id = "app_09", .display_name = "Nine", .entry = "/apps/09/main.lua", .order = 9, .visible = true},
-        {.app_id = "app_10", .display_name = "Ten", .entry = "/apps/10/main.lua", .order = 10, .visible = true},
-        {.app_id = "app_11", .display_name = "Eleven", .entry = "/apps/11/main.lua", .order = 11, .visible = true},
+        {.app_id = "app_01", .display_name = "One", .entry = "/apps/01/main.lua", .order = 1, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_READONLY, .background = false},
+        {.app_id = "app_02", .display_name = "Two", .entry = "/apps/02/main.lua", .order = 2, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = true},
+        {.app_id = "app_03", .display_name = "Three", .entry = "/apps/03/main.lua", .order = 3, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = false},
+        {.app_id = "app_04", .display_name = "Four", .entry = "/apps/04/main.lua", .order = 4, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = false},
+        {.app_id = "app_05", .display_name = "Five", .entry = "/apps/05/main.lua", .order = 5, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = false},
+        {.app_id = "app_06", .display_name = "Six", .entry = "/apps/06/main.lua", .order = 6, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = false},
+        {.app_id = "app_07", .display_name = "Seven", .entry = "/apps/07/main.lua", .order = 7, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = false},
+        {.app_id = "app_08", .display_name = "Eight", .entry = "/apps/08/main.lua", .order = 8, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = false},
+        {.app_id = "app_09", .display_name = "Nine", .entry = "/apps/09/main.lua", .order = 9, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = false},
+        {.app_id = "app_10", .display_name = "Ten", .entry = "/apps/10/main.lua", .order = 10, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = false},
+        {.app_id = "app_11", .display_name = "Eleven", .entry = "/apps/11/main.lua", .order = 11, .visible = true, .manage_mode = APP_REGISTRY_MANAGE_MODE_RUNTIME, .background = false},
     };
     size_t max_count = sizeof(entries) / sizeof(entries[0]);
     size_t limit = s_mock_app_count < max_count ? s_mock_app_count : max_count;
@@ -181,6 +184,10 @@ void system_ui_add_click_feedback(lv_obj_t *obj)
     (void)obj;
 }
 
+void system_ui_click_feedback(void)
+{
+}
+
 esp_err_t system_ui_prepare_home_theme(const char *theme_id, system_ui_theme_change_handle_t *out)
 {
     (void)theme_id;
@@ -212,6 +219,20 @@ static void on_next_theme(void *ctx)
     ++s_next_theme_calls;
 }
 
+static void on_launcher_tap(const system_ui_launcher_app_t *app, void *ctx)
+{
+    (void)app;
+    (void)ctx;
+    ++s_launcher_tap_calls;
+}
+
+static void on_launcher_remove(const system_ui_launcher_app_t *app, void *ctx)
+{
+    (void)ctx;
+    ++s_launcher_remove_calls;
+    strlcpy(s_last_removed_id, app ? app->id : "", sizeof(s_last_removed_id));
+}
+
 static void init_home_fixture(uint32_t width, uint32_t height, bool active)
 {
     s_home = (system_ui_home_t) {
@@ -221,6 +242,8 @@ static void init_home_fixture(uint32_t width, uint32_t height, bool active)
         .hooks = {
             .fonts = &s_fonts,
             .on_next_theme = on_next_theme,
+            .on_launcher_tap = on_launcher_tap,
+            .on_launcher_remove = on_launcher_remove,
             .get_agent_activity = read_agent,
         },
     };
@@ -430,17 +453,31 @@ void claw_test_case_setup(void)
     s_random_number = 0;
     s_activity_reads = 0;
     s_next_theme_calls = 0;
+    s_launcher_tap_calls = 0;
+    s_launcher_remove_calls = 0;
+    s_last_removed_id[0] = '\0';
     s_mock_app_count = 1;
     s_scene_supported_mock = true;
     s_framebuffer_oom = false;
     s_display_exclusive = false;
     s_snapshot_busy = false;
     s_track_refresh = false;
+    s_pointer_position = (lv_point_t) {
+        0, 0
+    };
+    s_pointer_state = LV_INDEV_STATE_RELEASED;
     s_home_test_active = true;
 }
 
 void claw_test_case_teardown(void)
 {
+    if (lv_is_initialized()) {
+        system_ui_home_delete_locked(&s_home);
+        system_ui_home_theme_release(&s_home.theme);
+        lv_deinit();
+    } else {
+        system_ui_home_release_detached(&s_home);
+    }
     s_framebuffer_oom = false;
     s_display_exclusive = false;
     s_home_test_active = false;
@@ -467,8 +504,10 @@ TEST_CASE("default theme resolution and settings validation enforce clock-only b
     TEST_ASSERT_EQUAL(ESP_OK, settings_schema_validate(&system_ui_settings_schema, &settings, &message));
     strlcpy(settings.theme_id, SYSTEM_UI_THEME_ID_CLASSIC, sizeof(settings.theme_id));
     TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, settings_schema_validate(&system_ui_settings_schema, &settings, &message));
-    strlcpy(settings.theme_id, system_ui_default_theme_id(), sizeof(settings.theme_id));
-    TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, settings_schema_validate(&system_ui_settings_schema, &settings, &message));
+    if (strcmp(system_ui_default_theme_id(), SYSTEM_UI_THEME_ID_CLOCK) != 0) {
+        strlcpy(settings.theme_id, system_ui_default_theme_id(), sizeof(settings.theme_id));
+        TEST_ASSERT_EQUAL(ESP_ERR_NOT_SUPPORTED, settings_schema_validate(&system_ui_settings_schema, &settings, &message));
+    }
 
     s_scene_supported_mock = true;
     strlcpy(settings.theme_id, "reef", sizeof(settings.theme_id));
@@ -620,7 +659,7 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
     snprintf(dir, sizeof(dir), "%s/themes", root);
     TEST_ASSERT_EQUAL(0, mkdir(dir, 0755));
 
-    // Optional palette colors and valid 200x24 RGBA launcher header.
+    // Optional palette colors and valid 240x24 RGBA launcher header.
     snprintf(dir, sizeof(dir), "%s/themes/festive", root);
     TEST_ASSERT_EQUAL(0, mkdir(dir, 0755));
     snprintf(path, sizeof(path), "%s/background.png", dir);
@@ -639,10 +678,14 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
     TEST_ASSERT_EQUAL_HEX32(0x063b38, theme.palette.surface);
     TEST_ASSERT_EQUAL_HEX32(0x287d76, theme.palette.border);
     TEST_ASSERT_NOT_NULL(theme.launcher_header);
-    const uint8_t *alpha = theme.launcher_header + SYSTEM_UI_LAUNCHER_HEADER_WIDTH * SYSTEM_UI_LAUNCHER_HEADER_HEIGHT * 2U;
+    TEST_ASSERT_EQUAL_UINT16(480, theme.launcher_header_width);
+    TEST_ASSERT_EQUAL_UINT16(48, theme.launcher_header_height);
+    const uint8_t *alpha = theme.launcher_header + (size_t)theme.launcher_header_width * theme.launcher_header_height * 2U;
     TEST_ASSERT_EQUAL_UINT8(0x80, alpha[0]);
     system_ui_home_theme_release(&theme);
     TEST_ASSERT_NULL(theme.launcher_header);
+    TEST_ASSERT_EQUAL_UINT16(0, theme.launcher_header_width);
+    TEST_ASSERT_EQUAL_UINT16(0, theme.launcher_header_height);
 
     // Theme omitting optional fields receives default colors.
     snprintf(dir, sizeof(dir), "%s/themes/minimal", root);
@@ -766,11 +809,9 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
     assert_color_eq(0xfff4df, lv_obj_get_style_bg_color(s_home.launcher.apps->card, LV_STATE_PRESSED));
     assert_color_eq(0xa8d6ca, lv_obj_get_style_text_color(s_home.launcher.pages[1].page_label, 0));
 
-    // Direct sceneA -> sceneB switch updates pre-scaled 1:1 header_dsc, card pressed color, and both pages.
-    system_ui_launcher_header_layout_t expected_hl = system_ui_launcher_compute_header_layout(
-                                                         480, 480, system_ui_fonts_launcher(&s_fonts), true);
-    TEST_ASSERT_EQUAL_UINT32((uint32_t)expected_hl.scaled_w, s_home.launcher.header_dsc.header.w);
-    TEST_ASSERT_EQUAL_UINT32((uint32_t)expected_hl.scaled_h, s_home.launcher.header_dsc.header.h);
+    // Direct sceneA -> sceneB switch updates decode-scaled 1:1 header_dsc, card pressed color, and both pages.
+    TEST_ASSERT_EQUAL_UINT32(480U, s_home.launcher.header_dsc.header.w);
+    TEST_ASSERT_EQUAL_UINT32(48U, s_home.launcher.header_dsc.header.h);
     TEST_ASSERT_EQUAL_UINT32(LV_SCALE_NONE, lv_image_get_scale(s_home.launcher.pages[1].decor_image));
     uint8_t *prev_header_copy = malloc(s_home.launcher.header_dsc.data_size);
     TEST_ASSERT_NOT_NULL(prev_header_copy);
@@ -781,8 +822,8 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
     TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_commit_theme_locked(&s_home, &next));
     system_ui_home_theme_release(&next);
     TEST_ASSERT_NOT_NULL(s_home.launcher.header_dsc.data);
-    TEST_ASSERT_EQUAL_UINT32((uint32_t)expected_hl.scaled_w, s_home.launcher.header_dsc.header.w);
-    TEST_ASSERT_EQUAL_UINT32((uint32_t)expected_hl.scaled_h, s_home.launcher.header_dsc.header.h);
+    TEST_ASSERT_EQUAL_UINT32(480U, s_home.launcher.header_dsc.header.w);
+    TEST_ASSERT_EQUAL_UINT32(48U, s_home.launcher.header_dsc.header.h);
     TEST_ASSERT_EQUAL_UINT32(LV_SCALE_NONE, lv_image_get_scale(s_home.launcher.pages[1].decor_image));
     TEST_ASSERT_EQUAL_PTR(&s_home.launcher.header_dsc, lv_image_get_src(s_home.launcher.pages[1].decor_image));
     TEST_ASSERT_EQUAL_UINT32(prev_header_size, s_home.launcher.header_dsc.data_size);
@@ -851,26 +892,29 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
         TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_create_locked(&s_home));
         TEST_ASSERT_NOT_NULL(s_home.theme.launcher_header);
 
-        const lv_font_t *launcher_font = system_ui_fonts_launcher(&s_fonts);
-        system_ui_launcher_header_layout_t hl = system_ui_launcher_compute_header_layout(w, h, launcher_font, true);
-        TEST_ASSERT_GREATER_OR_EQUAL_INT32(0, hl.y);
-        TEST_ASSERT_LESS_THAN_INT32(hl.grid_top, hl.y + hl.scaled_h);
-        if (w == 320 && h == 240) {
-            // Verify near-native upscales (273 with a 14px launcher font) snap to 1:1.
-            system_ui_launcher_header_layout_t snap_hl = system_ui_launcher_compute_header_layout(
-                                                             w, h, &lv_font_montserrat_14, true);
-            TEST_ASSERT_EQUAL_UINT32(LV_SCALE_NONE, snap_hl.scale);
-        }
-        if (w >= 800) {
-            TEST_ASSERT_INT_WITHIN(1, w / 2, hl.x + hl.scaled_w / 2);
-        }
+        uint32_t side = (uint32_t)system_ui_max_i32(w, h);
+        uint32_t expected_h = (SYSTEM_UI_LAUNCHER_HEADER_HEIGHT * side + SYSTEM_UI_LAUNCHER_HEADER_WIDTH - 1U) /
+                              SYSTEM_UI_LAUNCHER_HEADER_WIDTH;
+        bool expect_prescaled = (uint64_t)w * expected_h * 3U <= (256U * 1024U);
         lv_tileview_set_tile(s_home.tileview, s_home.launcher.pages[0].tile, LV_ANIM_OFF);
         lv_obj_update_layout(s_home.screen);
-        lv_area_t decor_area, page_area;
-        lv_obj_get_coords(s_home.launcher.pages[0].decor_image, &decor_area);
-        lv_obj_get_coords(s_home.launcher.pages[0].page_label, &page_area);
-        TEST_ASSERT_EQUAL_INT32(hl.x, decor_area.x1);
-        TEST_ASSERT_LESS_THAN_INT32(page_area.x1, decor_area.x1 + hl.scaled_w);
+        lv_obj_t *decor = s_home.launcher.pages[0].decor_image;
+        lv_obj_t *page_label = s_home.launcher.pages[0].page_label;
+        TEST_ASSERT_LESS_THAN_INT32(lv_obj_get_index(page_label), lv_obj_get_index(decor));
+        lv_area_t decor_area;
+        lv_obj_get_coords(decor, &decor_area);
+        TEST_ASSERT_EQUAL_INT32(0, decor_area.y1);
+        if (expect_prescaled) {
+            TEST_ASSERT_EQUAL_UINT16((uint16_t)w, s_home.theme.launcher_header_width);
+            TEST_ASSERT_EQUAL_UINT16((uint16_t)expected_h, s_home.theme.launcher_header_height);
+            TEST_ASSERT_EQUAL_UINT32(LV_SCALE_NONE, lv_image_get_scale(decor));
+            TEST_ASSERT_EQUAL_INT32(0, decor_area.x1);
+            TEST_ASSERT_EQUAL_INT32(w - 1, decor_area.x2);
+        } else {
+            TEST_ASSERT_EQUAL_UINT16(SYSTEM_UI_LAUNCHER_HEADER_WIDTH, s_home.theme.launcher_header_width);
+            TEST_ASSERT_EQUAL_UINT16(SYSTEM_UI_LAUNCHER_HEADER_HEIGHT, s_home.theme.launcher_header_height);
+            TEST_ASSERT_GREATER_THAN_UINT32(LV_SCALE_NONE, lv_image_get_scale(decor));
+        }
         lv_tileview_set_tile(s_home.tileview, s_home.home_tile, LV_ANIM_OFF);
 
         system_ui_home_set_network_card_open_locked(&s_home, true);
@@ -972,6 +1016,15 @@ TEST_CASE("home layouts, composed poses, QR toggle, launcher swipe, display owne
     send_pointer(drag_indev, 200, 240, LV_INDEV_STATE_PRESSED);
     int32_t left_x = lv_obj_get_scroll_x(s_home.tileview);
     TEST_ASSERT_GREATER_THAN_INT32(0, left_x);
+    lv_obj_t *lobster_img = lv_obj_get_child_by_type(s_home.home_tile, 0, &lv_image_class);
+    TEST_ASSERT_NOT_NULL(lobster_img);
+    const lv_image_dsc_t *scroll_src = lv_image_get_src(lobster_img);
+    TEST_ASSERT_NOT_NULL(scroll_src);
+    if (s_home.width >= 480) {
+        // Scroll sprite crops away transparent padding around the character.
+        TEST_ASSERT_LESS_THAN_INT32((int32_t)s_home.width, (int32_t)scroll_src->header.w);
+        TEST_ASSERT_LESS_THAN_INT32((int32_t)s_home.height, (int32_t)scroll_src->header.h);
+    }
     send_pointer(drag_indev, 260, 240, LV_INDEV_STATE_PRESSED);
     TEST_ASSERT_LESS_THAN_INT32(left_x, lv_obj_get_scroll_x(s_home.tileview));
     send_pointer(drag_indev, 380, 240, LV_INDEV_STATE_PRESSED);
@@ -979,6 +1032,16 @@ TEST_CASE("home layouts, composed poses, QR toggle, launcher swipe, display owne
     send_pointer(drag_indev, 380, 240, LV_INDEV_STATE_RELEASED);
     advance(600);
     TEST_ASSERT_EQUAL_INT32(0, lv_obj_get_scroll_x(s_home.tileview));
+    const lv_image_dsc_t *settled_src = lv_image_get_src(lobster_img);
+    TEST_ASSERT_NOT_NULL(settled_src);
+    TEST_ASSERT_EQUAL_UINT32(LOBSTER_SURFACE_WIDTH, settled_src->header.w);
+    TEST_ASSERT_EQUAL_UINT32(LOBSTER_SURFACE_HEIGHT, settled_src->header.h);
+    // Hiding the home view while scrolling must release the cached scroll frame.
+    system_ui_home_lobster_scroll_locked(s_home.scene_view.lobster, true);
+    system_ui_scene_view_set_visible_locked(&s_home.scene_view, false);
+    settled_src = lv_image_get_src(lobster_img);
+    TEST_ASSERT_EQUAL_UINT32(LOBSTER_SURFACE_WIDTH, settled_src->header.w);
+    system_ui_scene_view_set_visible_locked(&s_home.scene_view, true);
     lv_indev_delete(drag_indev);
 
     lv_tileview_set_tile(s_home.tileview, system_ui_launcher_first_tile(&s_home.launcher), LV_ANIM_OFF);
@@ -1081,12 +1144,34 @@ TEST_CASE("launcher icon rounded RGB565A8 baking", "[system_ui]")
     size_t center = (ICON_SIDE / 2) * ICON_SIDE + (ICON_SIDE / 2);
     TEST_ASSERT_EQUAL_UINT8(255, alpha[center]);
     TEST_ASSERT_EQUAL_HEX16(fill_px, px[center]);
+    bool saw_aa = false;
+    bool saw_border = false;
+    for (size_t i = 0; i < ICON_PIXELS; ++i) {
+        if (alpha[i] > 0 && alpha[i] < 255) {
+            saw_aa = true;
+        }
+        if (alpha[i] == 255 && px[i] != fill_px) {
+            saw_border = true;
+        }
+    }
+    TEST_ASSERT_TRUE(saw_aa);
+    TEST_ASSERT_TRUE(saw_border);
+
+    // Oversized radius clamps cleanly to half the icon side.
+    uint8_t *clamped_out = calloc(1, ICON_RGB565A8_BYTES);
+    TEST_ASSERT_NOT_NULL(clamped_out);
+    system_ui_launcher_bake_rounded_icon_rgb565a8(src, ICON_SIDE, ICON_SIDE * 2, out_of_place);
+    system_ui_launcher_bake_rounded_icon_rgb565a8(src, ICON_SIDE, ICON_SIDE / 2, clamped_out);
+    TEST_ASSERT_EQUAL_MEMORY(clamped_out, out_of_place, ICON_RGB565A8_BYTES);
+    free(clamped_out);
+    clamped_out = NULL;
 
     system_ui_launcher_bake_rounded_icon_rgb565a8(src, ICON_SIDE, 0, out_of_place);
     for (size_t i = 0; i < ICON_PIXELS; ++i) {
         TEST_ASSERT_EQUAL_UINT8(255, alpha[i]);
     }
     TEST_ASSERT_EQUAL_HEX16(fill_px, px[center]);
+    TEST_ASSERT_NOT_EQUAL(fill_px, px[0]);
 
     free(src);
     src = NULL;
@@ -1096,44 +1181,203 @@ TEST_CASE("launcher icon rounded RGB565A8 baking", "[system_ui]")
     in_place = NULL;
 }
 
-TEST_CASE("launcher RGB565A8 header scaling preserves color and alpha", "[system_ui]")
+static system_ui_launcher_app_t *find_launcher_app(const char *id)
 {
-    enum {
-        SRC_W = 8,
-        SRC_H = 4,
-        DST_W = 16,
-        DST_H = 6,
+    for (system_ui_launcher_app_t *app = s_home.launcher.apps; app; app = app->next) {
+        if (strcmp(app->id, id) == 0) {
+            return app;
+        }
+    }
+    return NULL;
+}
+
+static void area_center(const lv_obj_t *obj, int32_t *out_x, int32_t *out_y)
+{
+    lv_area_t area;
+    lv_obj_get_coords(obj, &area);
+    *out_x = (area.x1 + area.x2) / 2;
+    *out_y = (area.y1 + area.y2) / 2;
+}
+
+static void tap_obj_center(lv_indev_t *indev, const lv_obj_t *obj)
+{
+    int32_t x = 0;
+    int32_t y = 0;
+    area_center(obj, &x, &y);
+    send_pointer(indev, x, y, LV_INDEV_STATE_PRESSED);
+    send_pointer(indev, x, y, LV_INDEV_STATE_RELEASED);
+    advance(20);
+}
+
+static void long_press_obj_center(lv_indev_t *indev, const lv_obj_t *obj)
+{
+    int32_t x = 0;
+    int32_t y = 0;
+    area_center(obj, &x, &y);
+    send_pointer(indev, x, y, LV_INDEV_STATE_PRESSED);
+    advance(600);
+    send_pointer(indev, x, y, LV_INDEV_STATE_RELEASED);
+    advance(20);
+}
+
+static void assert_area_in_screen(const lv_obj_t *obj, int32_t width, int32_t height)
+{
+    lv_area_t area;
+    lv_obj_get_coords(obj, &area);
+    TEST_ASSERT_TRUE(area.x1 >= 0 && area.x2 < width && area.y1 >= 0 && area.y2 < height);
+}
+
+TEST_CASE("launcher long press action card supports app info, two-step delete and page preservation", "[system_ui]")
+{
+    static const struct {
+        int32_t width;
+        int32_t height;
+    } panels[] = {
+        {480, 480},
+        {320, 240},
     };
-    const uint16_t fill_px = 0x5AD6U;
-    const uint8_t fill_alpha = 180U;
-    size_t src_color_bytes = (size_t)SRC_W * SRC_H * sizeof(uint16_t);
-    size_t src_total = src_color_bytes + (size_t)SRC_W * SRC_H;
-    uint8_t *src = malloc(src_total);
-    TEST_ASSERT_NOT_NULL(src);
-    uint16_t *src_px = (uint16_t *)src;
-    uint8_t *src_a = src + src_color_bytes;
-    for (size_t i = 0; i < (size_t)SRC_W * SRC_H; ++i) {
-        src_px[i] = fill_px;
-        src_a[i] = fill_alpha;
+    for (size_t i = 0; i < sizeof(panels) / sizeof(panels[0]); ++i) {
+        int32_t w = panels[i].width;
+        int32_t h = panels[i].height;
+        s_mock_app_count = 11;
+        s_launcher_tap_calls = 0;
+        s_launcher_remove_calls = 0;
+        s_last_removed_id[0] = '\0';
+
+        lv_init();
+        lv_display_t *display = lv_display_create(w, h);
+        TEST_ASSERT_NOT_NULL(display);
+        lv_display_set_buffers(display, s_display_buffer, NULL, sizeof(s_display_buffer), LV_DISPLAY_RENDER_MODE_PARTIAL);
+        lv_display_set_flush_cb(display, refresh_done);
+        init_home_fixture((uint32_t)w, (uint32_t)h, true);
+        TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_create_locked(&s_home));
+        lv_tileview_set_tile(s_home.tileview, s_home.launcher.pages[0].tile, LV_ANIM_OFF);
+        lv_obj_update_layout(s_home.screen);
+
+        lv_indev_t *indev = lv_indev_create();
+        TEST_ASSERT_NOT_NULL(indev);
+        lv_indev_set_type(indev, LV_INDEV_TYPE_POINTER);
+        lv_indev_set_display(indev, display);
+        lv_indev_set_read_cb(indev, read_pointer);
+        lv_indev_set_mode(indev, LV_INDEV_MODE_EVENT);
+
+        // Short tap still launches the app normally.
+        system_ui_launcher_app_t *readonly_app = find_launcher_app("app_01");
+        TEST_ASSERT_NOT_NULL(readonly_app);
+        tap_obj_center(indev, readonly_app->card);
+        TEST_ASSERT_EQUAL_UINT(1, s_launcher_tap_calls);
+        TEST_ASSERT_FALSE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+
+        // Long-press a read-only system app: no delete button, release does not launch.
+        TEST_ASSERT_FALSE(readonly_app->removable);
+        long_press_obj_center(indev, readonly_app->card);
+        TEST_ASSERT_TRUE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+        TEST_ASSERT_EQUAL_UINT(1, s_launcher_tap_calls);
+        TEST_ASSERT_NULL(s_home.launcher_menu.delete_btn);
+        assert_area_in_screen(s_home.launcher_menu.card, w, h);
+
+        // Tapping non-button area inside the card must not dismiss the menu.
+        lv_area_t inner_area;
+        lv_obj_get_coords(s_home.launcher_menu.card, &inner_area);
+        send_pointer(indev, inner_area.x1 + 4, inner_area.y1 + 4, LV_INDEV_STATE_PRESSED);
+        send_pointer(indev, inner_area.x1 + 4, inner_area.y1 + 4, LV_INDEV_STATE_RELEASED);
+        advance(20);
+        TEST_ASSERT_TRUE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+
+        // Switch inline to App Info and verify Close button dismisses cleanly.
+        tap_obj_center(indev, s_home.launcher_menu.info_btn);
+        TEST_ASSERT_TRUE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+        TEST_ASSERT_TRUE(s_home.launcher_menu.showing_info);
+        TEST_ASSERT_NOT_NULL(s_home.launcher_menu.info_body);
+        TEST_ASSERT_NOT_NULL(strstr(lv_label_get_text(s_home.launcher_menu.info_body), "app_01"));
+        TEST_ASSERT_NOT_NULL(strstr(lv_label_get_text(s_home.launcher_menu.info_body), "Built-in"));
+        TEST_ASSERT_NOT_NULL(strstr(lv_label_get_text(s_home.launcher_menu.info_body), "Foreground"));
+        assert_area_in_screen(s_home.launcher_menu.card, w, h);
+        tap_obj_center(indev, s_home.launcher_menu.close_btn);
+        TEST_ASSERT_FALSE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+
+        // Dismiss by tapping outside the floating card on the scrim.
+        long_press_obj_center(indev, readonly_app->card);
+        TEST_ASSERT_TRUE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+        lv_area_t card_area;
+        lv_obj_get_coords(s_home.launcher_menu.card, &card_area);
+        int32_t outside_x = card_area.x1 > 4 ? 2 : w - 3;
+        int32_t outside_y = card_area.y1 > 4 ? 2 : h - 3;
+        send_pointer(indev, outside_x, outside_y, LV_INDEV_STATE_PRESSED);
+        send_pointer(indev, outside_x, outside_y, LV_INDEV_STATE_RELEASED);
+        advance(20);
+        TEST_ASSERT_FALSE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+
+        // Long-press a removable background app and verify two-step inline confirmation.
+        system_ui_launcher_app_t *removable_app = find_launcher_app("app_02");
+        TEST_ASSERT_NOT_NULL(removable_app);
+        TEST_ASSERT_TRUE(removable_app->removable);
+        TEST_ASSERT_TRUE(removable_app->background);
+        // Hide delete button when no removal callback is registered.
+        system_ui_launcher_tap_cb_t saved_remove_cb = s_home.hooks.on_launcher_remove;
+        s_home.hooks.on_launcher_remove = NULL;
+        long_press_obj_center(indev, removable_app->card);
+        TEST_ASSERT_TRUE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+        TEST_ASSERT_NULL(s_home.launcher_menu.delete_btn);
+        system_ui_launcher_menu_close_locked(&s_home.launcher_menu);
+        s_home.hooks.on_launcher_remove = saved_remove_cb;
+
+        long_press_obj_center(indev, removable_app->card);
+        TEST_ASSERT_TRUE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+        TEST_ASSERT_EQUAL_UINT(1, s_launcher_tap_calls);
+        TEST_ASSERT_NOT_NULL(s_home.launcher_menu.delete_btn);
+        TEST_ASSERT_EQUAL_STRING("Delete", lv_label_get_text(s_home.launcher_menu.delete_label));
+        assert_area_in_screen(s_home.launcher_menu.card, w, h);
+
+        // Verify Chinese label refresh in place before confirming deletion.
+        system_ui_launcher_menu_set_language_locked(&s_home.launcher_menu, true);
+        TEST_ASSERT_EQUAL_STRING("应用信息", lv_label_get_text(s_home.launcher_menu.info_label));
+        TEST_ASSERT_EQUAL_STRING("删除", lv_label_get_text(s_home.launcher_menu.delete_label));
+        system_ui_launcher_menu_set_language_locked(&s_home.launcher_menu, false);
+        TEST_ASSERT_EQUAL_STRING("Delete", lv_label_get_text(s_home.launcher_menu.delete_label));
+
+        tap_obj_center(indev, s_home.launcher_menu.delete_btn);
+        TEST_ASSERT_TRUE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+        TEST_ASSERT_TRUE(s_home.launcher_menu.confirm_delete);
+        TEST_ASSERT_EQUAL_STRING("Confirm Delete", lv_label_get_text(s_home.launcher_menu.delete_label));
+        TEST_ASSERT_EQUAL_UINT(0, s_launcher_remove_calls);
+
+        tap_obj_center(indev, s_home.launcher_menu.delete_btn);
+        TEST_ASSERT_FALSE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+        TEST_ASSERT_EQUAL_UINT(1, s_launcher_remove_calls);
+        TEST_ASSERT_EQUAL_STRING("app_02", s_last_removed_id);
+
+        // Theme commit closes any open menu automatically.
+        long_press_obj_center(indev, removable_app->card);
+        TEST_ASSERT_TRUE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+        system_ui_home_theme_t next_theme = {0};
+        system_ui_home_theme_init_classic(&next_theme);
+        TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_commit_theme_locked(&s_home, &next_theme));
+        TEST_ASSERT_FALSE(system_ui_launcher_menu_is_open(&s_home.launcher_menu));
+
+        if (w == 480 && h == 480) {
+            TEST_ASSERT_GREATER_OR_EQUAL_UINT(2, s_home.launcher.page_count);
+            lv_tileview_set_tile(s_home.tileview, s_home.launcher.pages[1].tile, LV_ANIM_OFF);
+            TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_reload_locked(&s_home));
+            TEST_ASSERT_EQUAL_PTR(s_home.launcher.pages[1].tile, lv_tileview_get_tile_active(s_home.tileview));
+
+            // Shrinking back to one page clamps to the last remaining launcher page.
+            s_mock_app_count = 4;
+            TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_reload_locked(&s_home));
+            TEST_ASSERT_EQUAL_UINT(1, s_home.launcher.page_count);
+            TEST_ASSERT_EQUAL_PTR(s_home.launcher.pages[0].tile, lv_tileview_get_tile_active(s_home.tileview));
+
+            // Removing all apps falls back cleanly to the home tile.
+            s_mock_app_count = 0;
+            TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_reload_locked(&s_home));
+            TEST_ASSERT_EQUAL_UINT(0, s_home.launcher.page_count);
+            TEST_ASSERT_EQUAL_PTR(s_home.home_tile, lv_tileview_get_tile_active(s_home.tileview));
+        }
+
+        lv_indev_delete(indev);
+        system_ui_home_delete_locked(&s_home);
+        system_ui_home_theme_release(&s_home.theme);
+        lv_display_delete(display);
+        lv_deinit();
     }
-
-    uint8_t *dst = NULL;
-    size_t dst_size = 0;
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, system_ui_launcher_scale_rgb565a8(NULL, SRC_W, SRC_H, DST_W, DST_H, &dst, &dst_size));
-    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, system_ui_launcher_scale_rgb565a8(src, 0, SRC_H, DST_W, DST_H, &dst, &dst_size));
-    TEST_ASSERT_EQUAL(ESP_OK, system_ui_launcher_scale_rgb565a8(src, SRC_W, SRC_H, DST_W, DST_H, &dst, &dst_size));
-    TEST_ASSERT_NOT_NULL(dst);
-    TEST_ASSERT_EQUAL_UINT32((size_t)DST_W * DST_H * 3U, dst_size);
-
-    const uint16_t *dst_px = (const uint16_t *)dst;
-    const uint8_t *dst_a = dst + (size_t)DST_W * DST_H * sizeof(uint16_t);
-    for (size_t i = 0; i < (size_t)DST_W * DST_H; ++i) {
-        TEST_ASSERT_EQUAL_HEX16(fill_px, dst_px[i]);
-        TEST_ASSERT_EQUAL_UINT8(fill_alpha, dst_a[i]);
-    }
-
-    free(dst);
-    dst = NULL;
-    free(src);
-    src = NULL;
 }

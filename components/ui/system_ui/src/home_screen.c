@@ -6,7 +6,6 @@
 #include "home_screen.h"
 
 #include <stdio.h>
-#include <stdlib.h>
 #include <string.h>
 #include <time.h>
 
@@ -130,6 +129,9 @@ void system_ui_home_sync_visibility_locked(system_ui_home_t *home)
     if (!home) {
         return;
     }
+    if (display_service_has_exclusive_session()) {
+        system_ui_launcher_menu_close_locked(&home->launcher_menu);
+    }
     set_visible_locked(home, home_is_visible(home));
 }
 
@@ -146,8 +148,12 @@ static void home_clock_timer_cb(lv_timer_t *timer)
 static void home_visibility_event(lv_event_t *event)
 {
     system_ui_home_t *home = lv_event_get_user_data(event);
+    lv_event_code_t code = lv_event_get_code(event);
+    if (code == LV_EVENT_SCREEN_UNLOAD_START || code == LV_EVENT_VALUE_CHANGED) {
+        system_ui_launcher_menu_close_locked(&home->launcher_menu);
+    }
     // The outgoing screen can still be active at unload start.
-    if (lv_event_get_code(event) == LV_EVENT_SCREEN_UNLOAD_START) {
+    if (code == LV_EVENT_SCREEN_UNLOAD_START) {
         set_visible_locked(home, false);
     } else {
         system_ui_home_sync_visibility_locked(home);
@@ -258,8 +264,10 @@ static void sync_content_locked(system_ui_home_t *home)
     compact = system_ui_scene_view_has_character(&home->scene_view);
 #endif
     // The compact header remains above the network card.
-    lv_obj_set_flag(home->time_label, LV_OBJ_FLAG_HIDDEN, card && !compact);
-    if (!compact) {
+    if (home->time_label) {
+        lv_obj_set_flag(home->time_label, LV_OBJ_FLAG_HIDDEN, card && !compact);
+    }
+    if (!compact && home->date_label) {
         lv_obj_set_flag(home->date_label, LV_OBJ_FLAG_HIDDEN, card);
     }
     system_ui_home_sync_visibility_locked(home);
@@ -492,6 +500,28 @@ static esp_err_t create_home_tile_locked(system_ui_home_t *home)
     return ESP_OK;
 }
 
+static void on_launcher_long_press(const system_ui_launcher_app_t *app, void *ctx)
+{
+    system_ui_home_t *home = ctx;
+    if (!home || !app || !home->screen || !app->card || display_service_has_exclusive_session()) {
+        return;
+    }
+    system_ui_palette_t palette = system_ui_home_theme_palette(&home->theme);
+    esp_err_t err = system_ui_launcher_menu_open_locked(&home->launcher_menu, home->screen, app, &palette,
+                                                        home->hooks.fonts, home->width, home->height,
+                                                        home_use_zh(home), home->hooks.on_launcher_remove,
+                                                        home->hooks.launcher_remove_ctx);
+    if (err != ESP_OK) {
+        ESP_LOGW(SYSTEM_UI_TAG, "open launcher menu failed: %s", esp_err_to_name(err));
+        return;
+    }
+    lv_obj_remove_state(app->card, LV_STATE_PRESSED);
+    lv_indev_t *indev = lv_indev_active();
+    if (indev) {
+        lv_indev_wait_release(indev);
+    }
+}
+
 static esp_err_t create_home_screen_locked(system_ui_home_t *home)
 {
     system_ui_palette_t palette = system_ui_home_theme_palette(&home->theme);
@@ -516,10 +546,15 @@ static esp_err_t create_home_screen_locked(system_ui_home_t *home)
                         ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "register desktop snap failed");
 
     ESP_RETURN_ON_ERROR(create_home_tile_locked(home), SYSTEM_UI_TAG, "create home tile failed");
+    const system_ui_launcher_callbacks_t launcher_cbs = {
+        .on_tap = home->hooks.on_launcher_tap,
+        .tap_ctx = home->hooks.launcher_tap_ctx,
+        .on_long_press = on_launcher_long_press,
+        .long_press_ctx = home,
+    };
     ESP_RETURN_ON_ERROR(system_ui_launcher_create_pages_locked(&home->launcher, home->tileview,
                                                                home->width, home->height, home->hooks.fonts,
-                                                               &home->theme, home->hooks.on_launcher_tap,
-                                                               home->hooks.launcher_tap_ctx),
+                                                               &home->theme, &launcher_cbs),
                         SYSTEM_UI_TAG, "create launcher pages failed");
     ESP_RETURN_ON_FALSE(lv_obj_add_event_cb(home->screen, home_visibility_event, LV_EVENT_SCREEN_UNLOAD_START, home) &&
                         lv_obj_add_event_cb(home->screen, home_visibility_event, LV_EVENT_SCREEN_LOADED, home) &&
@@ -550,6 +585,7 @@ void system_ui_home_delete_locked(system_ui_home_t *home)
 #endif
     home->active = false;
     home->theme_notice_ticks = 0;
+    system_ui_launcher_menu_close_locked(&home->launcher_menu);
     system_ui_home_network_close_locked(&home->network_view, home->content_host);
     home->network_view = (system_ui_home_network_t) {
         0
@@ -572,6 +608,19 @@ void system_ui_home_delete_locked(system_ui_home_t *home)
     home->status_label = NULL;
     home->time_label = NULL;
     home->date_label = NULL;
+}
+
+void system_ui_home_release_detached(system_ui_home_t *home)
+{
+    if (!home) {
+        return;
+    }
+    system_ui_home_theme_release(&home->theme);
+    system_ui_launcher_release_detached(&home->launcher);
+#if CONFIG_SYSTEM_UI_SCENE_SUPPORT
+    system_ui_home_lobster_release_detached(&home->scene_view.lobster);
+#endif
+    memset(home, 0, sizeof(*home));
 }
 
 static bool network_snapshot_equal(const system_ui_network_snapshot_t *a, const system_ui_network_snapshot_t *b)
@@ -633,6 +682,7 @@ void system_ui_home_apply_language_locked(system_ui_home_t *home, system_ui_lang
     system_ui_scene_view_refresh_language_locked(&home->scene_view, home_use_zh(home));
 #endif
     system_ui_home_network_update_locked(&home->network_view, &home->network, home_use_zh(home));
+    system_ui_launcher_menu_set_language_locked(&home->launcher_menu, home_use_zh(home));
 }
 
 esp_err_t system_ui_home_commit_theme_locked(system_ui_home_t *home, system_ui_home_theme_t *next_theme)
@@ -650,6 +700,7 @@ esp_err_t system_ui_home_commit_theme_locked(system_ui_home_t *home, system_ui_h
     *next_theme = previous;
     home->package_error = ESP_OK;
     atomic_store(&home->theme_error, ESP_OK);
+    system_ui_launcher_menu_close_locked(&home->launcher_menu);
     system_ui_launcher_apply_theme_locked(&home->launcher, home->width, home->height, home->hooks.fonts, &home->theme);
     home->theme_cursor[0] = '\0';
     home->theme_notice_ticks = SYSTEM_UI_THEME_NOTICE_TICKS;
@@ -663,8 +714,17 @@ esp_err_t system_ui_home_reload_locked(system_ui_home_t *home)
         return ESP_ERR_INVALID_ARG;
     }
     bool was_network = system_ui_home_is_network_card_open(home);
+    int saved_launcher_page = -1;
+    if (home->tileview && home->launcher.pages) {
+        lv_obj_t *active_tile = lv_tileview_get_tile_active(home->tileview);
+        for (size_t i = 0; i < home->launcher.page_count; ++i) {
+            if (home->launcher.pages[i].tile == active_tile) {
+                saved_launcher_page = (int)i;
+                break;
+            }
+        }
+    }
     system_ui_network_snapshot_t saved_network = home->network;
-    esp_err_t saved_theme_error = atomic_load(&home->theme_error);
     system_ui_home_delete_locked(home);
     home->network = saved_network;
     esp_err_t err = system_ui_home_create_locked(home);
@@ -676,14 +736,19 @@ esp_err_t system_ui_home_reload_locked(system_ui_home_t *home)
         if (fallback != ESP_OK) {
             system_ui_home_delete_locked(home);
             atomic_store(&home->theme_error, fallback);
-        } else {
-            atomic_store(&home->theme_error, saved_theme_error);
         }
     }
     if (home->screen) {
         home->active = true;
         if (was_network) {
             system_ui_home_set_network_card_open_locked(home, true);
+        }
+        if (saved_launcher_page >= 0 && home->tileview && home->launcher.pages && home->launcher.page_count > 0) {
+            size_t target = (size_t)saved_launcher_page;
+            if (target >= home->launcher.page_count) {
+                target = home->launcher.page_count - 1;
+            }
+            lv_tileview_set_tile(home->tileview, home->launcher.pages[target].tile, LV_ANIM_OFF);
         }
         system_ui_home_sync_visibility_locked(home);
     }

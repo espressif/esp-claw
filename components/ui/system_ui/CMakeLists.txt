@@ -5,6 +5,7 @@ set(system_ui_srcs
     "src/home_theme.c"
     "src/launcher.c"
     "src/launcher_icon.c"
+    "src/launcher_menu.c"
     "src/system_ui.c"
     "src/system_ui_settings.c"
     "src/vibration_feedback.c"

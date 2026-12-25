@@ -35,6 +35,7 @@ static const char *SYSTEM_UI_DISPLAY_OWNER_NAME = "system_ui";
 typedef enum {
     SYSTEM_UI_WORK_EVENT_STOP = 0,
     SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT,
+    SYSTEM_UI_WORK_EVENT_LAUNCHER_REMOVE,
     SYSTEM_UI_WORK_EVENT_NETWORK_STATUS,
     SYSTEM_UI_WORK_EVENT_NEXT_THEME,
 } system_ui_work_event_type_t;
@@ -46,12 +47,24 @@ typedef struct {
     char args_json[SYSTEM_UI_LAUNCHER_ARGS_LEN];
 } system_ui_launcher_request_t;
 
+typedef enum {
+    SYSTEM_UI_SCENE_UNPROBED = 0,
+    SYSTEM_UI_SCENE_CLOCK_ONLY,
+    SYSTEM_UI_SCENE_ENABLED,
+} system_ui_scene_state_t;
+
+typedef struct {
+    char id[SYSTEM_UI_LAUNCHER_ID_LEN];
+    char title[SYSTEM_UI_LAUNCHER_TITLE_LEN];
+} system_ui_launcher_remove_request_t;
+
 /* Kept small: work events are built on caller stacks, including the system event task. */
 typedef struct {
     system_ui_work_event_type_t type;
     uint32_t generation;
     union {
         system_ui_network_snapshot_t network_status;
+        system_ui_launcher_remove_request_t launcher_remove;
     };
 } system_ui_work_event_t;
 
@@ -63,10 +76,11 @@ struct system_ui_theme_change {
 typedef struct {
     system_ui_fonts_t fonts;
     system_ui_home_t home;
-    _Atomic bool scene_supported;
+    _Atomic uint8_t scene_state;
     system_ui_theme_request_cb_t request_theme;
     void *theme_ctx;
     system_ui_launcher_select_cb_t launcher_select_cb;
+    system_ui_launcher_remove_cb_t launcher_remove_cb;
     void *launcher_select_user_ctx;
     /* Latest launcher tap, guarded by callback_mutex; a newer tap replaces an unhandled one. */
     system_ui_launcher_request_t launcher_request;
@@ -149,6 +163,24 @@ static void on_launcher_tap(const system_ui_launcher_app_t *app, void *ctx)
     (void)post_work_event(&work, 0);
 }
 
+static void on_launcher_remove(const system_ui_launcher_app_t *app, void *ctx)
+{
+    (void)ctx;
+    if (!app || !app->removable) {
+        return;
+    }
+    system_ui_work_event_t work = {
+        .type = SYSTEM_UI_WORK_EVENT_LAUNCHER_REMOVE,
+        .generation = s_runtime.generation,
+    };
+    strlcpy(work.launcher_remove.id, app->id, sizeof(work.launcher_remove.id));
+    strlcpy(work.launcher_remove.title, app->title, sizeof(work.launcher_remove.title));
+    esp_err_t err = post_work_event(&work, 0);
+    if (err != ESP_OK) {
+        ESP_LOGW(SYSTEM_UI_TAG, "enqueue launcher remove failed: app=%s err=%s", app->id, esp_err_to_name(err));
+    }
+}
+
 static void handle_network_status_event(const system_ui_work_event_t *event)
 {
     if (system_ui_lock() != ESP_OK) {
@@ -183,6 +215,27 @@ static void handle_launcher_select_event(uint32_t generation)
             .title = request.title,
             .action = request.action,
             .args_json = request.args_json[0] ? request.args_json : NULL,
+        };
+        cb(&item, user_ctx);
+    }
+}
+
+static void handle_launcher_remove_event(const system_ui_work_event_t *event)
+{
+    system_ui_launcher_remove_cb_t cb = NULL;
+    void *user_ctx = NULL;
+
+    if (!event || event->generation != s_runtime.generation || callback_lock() != ESP_OK) {
+        return;
+    }
+    cb = s_runtime.launcher_remove_cb;
+    user_ctx = s_runtime.launcher_select_user_ctx;
+    callback_unlock();
+
+    if (cb != NULL) {
+        const system_ui_launcher_item_t item = {
+            .id = event->launcher_remove.id,
+            .title = event->launcher_remove.title,
         };
         cb(&item, user_ctx);
     }
@@ -246,6 +299,9 @@ static void event_task(void *arg)
         switch (event.type) {
         case SYSTEM_UI_WORK_EVENT_LAUNCHER_SELECT:
             handle_launcher_select_event(event.generation);
+            break;
+        case SYSTEM_UI_WORK_EVENT_LAUNCHER_REMOVE:
+            handle_launcher_remove_event(&event);
             break;
         case SYSTEM_UI_WORK_EVENT_NETWORK_STATUS:
             handle_network_status_event(&event);
@@ -316,6 +372,7 @@ static void clear_callbacks_locked(void)
         return;
     }
     s_runtime.launcher_select_cb = NULL;
+    s_runtime.launcher_remove_cb = NULL;
     s_runtime.launcher_select_user_ctx = NULL;
     s_runtime.launcher_request_pending = false;
     callback_unlock();
@@ -324,7 +381,7 @@ static void clear_callbacks_locked(void)
 static void delete_ui_locked(void)
 {
     s_runtime.started = false;
-    atomic_store(&s_runtime.scene_supported, false);
+    atomic_store(&s_runtime.scene_state, SYSTEM_UI_SCENE_UNPROBED);
     s_runtime.home.active = false;
     s_runtime.home_reload_pending = false;
     display_service_set_default_screen_locked(NULL);
@@ -341,14 +398,15 @@ static void delete_ui_locked(void)
 
 bool system_ui_runtime_scene_supported(void)
 {
-    if (!atomic_load(&s_runtime.started)) {
+    uint8_t state = atomic_load(&s_runtime.scene_state);
+    if (state == SYSTEM_UI_SCENE_UNPROBED) {
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
         return true;
 #else
         return false;
 #endif
     }
-    return atomic_load(&s_runtime.scene_supported);
+    return state == SYSTEM_UI_SCENE_ENABLED;
 }
 
 esp_err_t system_ui_runtime_list_theme_capability(bool *out_scene_supported)
@@ -360,7 +418,7 @@ esp_err_t system_ui_runtime_list_theme_capability(bool *out_scene_supported)
     if (err != ESP_OK) {
         return err;
     }
-    *out_scene_supported = s_runtime.started && atomic_load(&s_runtime.scene_supported);
+    *out_scene_supported = s_runtime.started && atomic_load(&s_runtime.scene_state) == SYSTEM_UI_SCENE_ENABLED;
     system_ui_unlock();
     return ESP_OK;
 }
@@ -378,7 +436,7 @@ esp_err_t system_ui_runtime_snapshot_for_settings(system_ui_settings_snapshot_t 
         system_ui_unlock();
         return ESP_ERR_INVALID_STATE;
     }
-    out->scene_supported = atomic_load(&s_runtime.scene_supported);
+    out->scene_supported = atomic_load(&s_runtime.scene_state) == SYSTEM_UI_SCENE_ENABLED;
     out->generation = s_runtime.generation;
     out->theme_error = system_ui_home_theme_error(&s_runtime.home);
     strlcpy(out->current_theme_id, system_ui_home_theme_info(&s_runtime.home.theme)->id, sizeof(out->current_theme_id));
@@ -422,6 +480,9 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     if (s_runtime.started) {
         return s_runtime.event_task_stop ? ESP_ERR_INVALID_STATE : ESP_OK;
     }
+    if (s_runtime.event_task != NULL || s_runtime.display_session != NULL || atomic_load(&s_runtime.event_senders) != 0) {
+        return ESP_ERR_INVALID_STATE;
+    }
 
     system_ui_home_theme_t theme = {0};
     s_runtime.generation++;
@@ -444,7 +505,7 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     ESP_GOTO_ON_ERROR(system_ui_vibration_init(), fail, SYSTEM_UI_TAG, "init vibration failed");
 
     bool scenes = system_ui_home_supports_scenes(width, height);
-    atomic_store(&s_runtime.scene_supported, scenes);
+    atomic_store(&s_runtime.scene_state, scenes ? SYSTEM_UI_SCENE_ENABLED : SYSTEM_UI_SCENE_CLOCK_ONLY);
     if (scenes) {
         system_ui_home_theme_init_classic(&theme);
     } else {
@@ -480,6 +541,7 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
             .fonts = &s_runtime.fonts,
             .on_next_theme = on_next_theme_gesture,
             .on_launcher_tap = on_launcher_tap,
+            .on_launcher_remove = NULL,
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
             .get_agent_activity = config ? config->get_agent_activity : NULL,
             .agent_activity_ctx = config ? config->agent_activity_ctx : NULL,
@@ -530,8 +592,13 @@ static esp_err_t system_ui_teardown(void)
         system_ui_unlock();
     } else {
         s_runtime.started = false;
-        s_runtime.home.active = false;
-        system_ui_home_theme_release(&s_runtime.home.theme);
+        atomic_store(&s_runtime.scene_state, SYSTEM_UI_SCENE_UNPROBED);
+        s_runtime.home_reload_pending = false;
+        s_runtime.request_theme = NULL;
+        s_runtime.theme_ctx = NULL;
+        system_ui_home_release_detached(&s_runtime.home);
+        system_ui_fonts_release_detached(&s_runtime.fonts);
+        clear_callbacks_locked();
     }
     (void)display_service_set_state_observer(NULL, NULL);
     system_ui_vibration_deinit();
@@ -539,6 +606,7 @@ static esp_err_t system_ui_teardown(void)
         (void)display_service_close(s_runtime.display_session);
         s_runtime.display_session = NULL;
     }
+    s_runtime.event_task_stop = false;
     return ESP_OK;
 }
 
@@ -677,7 +745,7 @@ esp_err_t system_ui_set_home_theme(const char *theme_id)
 esp_err_t system_ui_set_network_card_open(bool open)
 {
     ESP_RETURN_ON_ERROR(system_ui_lock(), SYSTEM_UI_TAG, "lock failed");
-    esp_err_t err = s_runtime.started ? ESP_OK : ESP_ERR_INVALID_STATE;
+    esp_err_t err = (s_runtime.started && s_runtime.home.screen != NULL) ? ESP_OK : ESP_ERR_INVALID_STATE;
     if (err == ESP_OK) {
         system_ui_home_set_network_card_open_locked(&s_runtime.home, open);
     }
@@ -706,6 +774,7 @@ esp_err_t system_ui_show_home(void)
         system_ui_unlock();
         return ESP_ERR_INVALID_STATE;
     }
+    system_ui_launcher_menu_close_locked(&s_runtime.home.launcher_menu);
     if (s_runtime.home.tileview && s_runtime.home.home_tile) {
         lv_tileview_set_tile(s_runtime.home.tileview, s_runtime.home.home_tile, LV_ANIM_OFF);
     }
@@ -740,15 +809,23 @@ esp_err_t system_ui_reload_home(void)
 esp_err_t system_ui_set_callbacks(const system_ui_callbacks_t *callbacks, void *user_ctx)
 {
     ESP_RETURN_ON_FALSE(callbacks != NULL, ESP_ERR_INVALID_ARG, SYSTEM_UI_TAG, "system UI callbacks missing");
-    ESP_RETURN_ON_ERROR(callback_lock(), SYSTEM_UI_TAG, "callback lock failed");
+    // Match system_ui_lock -> callback_lock order used by UI event handlers.
+    ESP_RETURN_ON_ERROR(system_ui_lock(), SYSTEM_UI_TAG, "lock failed");
     if (!s_runtime.started) {
-        callback_unlock();
+        system_ui_unlock();
         return ESP_ERR_INVALID_STATE;
     }
-    s_runtime.launcher_select_cb = callbacks->on_launcher_select;
-    s_runtime.launcher_select_user_ctx = user_ctx;
-    callback_unlock();
-    return ESP_OK;
+    esp_err_t err = callback_lock();
+    if (err == ESP_OK) {
+        s_runtime.launcher_select_cb = callbacks->on_launcher_select;
+        s_runtime.launcher_remove_cb = callbacks->on_launcher_remove;
+        s_runtime.launcher_select_user_ctx = user_ctx;
+        s_runtime.home.hooks.on_launcher_remove = callbacks->on_launcher_remove ? on_launcher_remove : NULL;
+        s_runtime.home.hooks.launcher_remove_ctx = NULL;
+        callback_unlock();
+    }
+    system_ui_unlock();
+    return err;
 }
 
 esp_err_t system_ui_update_network(const system_ui_network_state_t *state)
