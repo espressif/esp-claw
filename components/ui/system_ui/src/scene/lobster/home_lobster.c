@@ -28,6 +28,7 @@ struct system_ui_home_lobster_t {
     lv_image_dsc_t scroll_source;
     uint32_t scroll_scale;
     lv_obj_t *image;
+    int32_t base_offset_y;
     lobster_pose_t rendered_pose;
     int64_t rendered_at_us;
     bool rendered_blinking;
@@ -80,11 +81,50 @@ static void release_scroll_frame(system_ui_home_lobster_handle_t view)
     if (view->scroll_source.data) {
         lv_image_set_src(view->image, &view->source);
         lv_image_set_scale(view->image, view->scroll_scale);
+        lv_obj_align(view->image, LV_ALIGN_CENTER, 0, view->base_offset_y);
         lv_image_cache_drop(&view->scroll_source);
         free((void *)view->scroll_source.data);
         view->scroll_source.data = NULL;
     }
     view->scroll_scale = 0;
+}
+
+static bool compute_alpha_bounds(const uint8_t *alpha, int32_t width, int32_t height, lv_area_t *out)
+{
+    int32_t min_x = width;
+    int32_t min_y = height;
+    int32_t max_x = -1;
+    int32_t max_y = -1;
+
+    for (int32_t y = 0; y < height; y++) {
+        const uint8_t *row = alpha + (size_t)y * (size_t)width;
+        for (int32_t x = 0; x < width; x++) {
+            if (row[x] != 0) {
+                if (x < min_x) {
+                    min_x = x;
+                }
+                if (x > max_x) {
+                    max_x = x;
+                }
+                if (y < min_y) {
+                    min_y = y;
+                }
+                if (y > max_y) {
+                    max_y = y;
+                }
+            }
+        }
+    }
+    if (max_x < 0 || max_y < 0) {
+        return false;
+    }
+    *out = (lv_area_t) {
+        .x1 = min_x,
+        .y1 = min_y,
+        .x2 = max_x,
+        .y2 = max_y,
+    };
+    return true;
 }
 
 void system_ui_home_lobster_scroll_locked(system_ui_home_lobster_handle_t handle, bool moving)
@@ -103,15 +143,62 @@ void system_ui_home_lobster_scroll_locked(system_ui_home_lobster_handle_t handle
     // One attempt per drag. Bound transient PSRAM to a 2x RGB565A8 sprite.
     uint32_t scale = lv_image_get_scale(handle->image);
     handle->scroll_scale = scale;
-    if (scale <= LV_SCALE_NONE || scale > HOME_LOBSTER_MAX_SCALE) {
+    const lv_image_header_t *src = &handle->source.header;
+    if (scale < LV_SCALE_NONE / 2 || scale > HOME_LOBSTER_MAX_SCALE) {
+        return;
+    }
+    if (scale == LV_SCALE_NONE && src->cf == LV_COLOR_FORMAT_RGB565) {
         return;
     }
     const int32_t cx = LOBSTER_SURFACE_WIDTH / 2;
     const int32_t cy = LOBSTER_SURFACE_HEIGHT / 2;
-    const int32_t w = 2 * (cx * scale / LV_SCALE_NONE);
-    const int32_t h = 2 * (cy * scale / LV_SCALE_NONE);
-    size_t bytes = (size_t)w * (size_t)h * (sizeof(uint16_t) + sizeof(uint8_t));
-    uint8_t *pixels = heap_caps_malloc(bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
+    const int32_t w = 2 * (cx * (int32_t)scale / LV_SCALE_NONE);
+    const int32_t h = 2 * (cy * (int32_t)scale / LV_SCALE_NONE);
+    const int32_t full_x1 = cx - w / 2;
+    const int32_t full_x2 = cx + w / 2 - 1;
+    const int32_t full_y1 = cy - h / 2;
+    const int32_t full_y2 = cy + h / 2 - 1;
+    int32_t tx1 = full_x1;
+    int32_t tx2 = full_x2;
+    int32_t ty1 = full_y1;
+    int32_t ty2 = full_y2;
+
+    if (src->cf == LV_COLOR_FORMAT_RGB565A8) {
+        const uint8_t *src_alpha = handle->source.data + (size_t)LOBSTER_SURFACE_PIXELS * sizeof(uint16_t);
+        lv_area_t bounds = {0};
+        if (!compute_alpha_bounds(src_alpha, LOBSTER_SURFACE_WIDTH, LOBSTER_SURFACE_HEIGHT, &bounds)) {
+            return;
+        }
+        tx1 = cx + ((bounds.x1 - cx) * (int32_t)scale - (LV_SCALE_NONE - 1)) / LV_SCALE_NONE - 1;
+        tx2 = cx + ((bounds.x2 + 1 - cx) * (int32_t)scale + (LV_SCALE_NONE - 1)) / LV_SCALE_NONE;
+        ty1 = cy + ((bounds.y1 - cy) * (int32_t)scale - (LV_SCALE_NONE - 1)) / LV_SCALE_NONE - 1;
+        ty2 = cy + ((bounds.y2 + 1 - cy) * (int32_t)scale + (LV_SCALE_NONE - 1)) / LV_SCALE_NONE;
+        tx1 = system_ui_clamp_i32(tx1, full_x1, full_x2);
+        tx2 = system_ui_clamp_i32(tx2, tx1, full_x2);
+        ty1 = system_ui_clamp_i32(ty1, full_y1, full_y2);
+        ty2 = system_ui_clamp_i32(ty2, ty1, full_y2);
+        // Keep dimensions even to match w/h centering without 1-px drift.
+        if (((tx2 - tx1 + 1) & 1) != 0) {
+            if (tx2 < full_x2) {
+                tx2++;
+            } else if (tx1 > full_x1) {
+                tx1--;
+            }
+        }
+        if (((ty2 - ty1 + 1) & 1) != 0) {
+            if (ty2 < full_y2) {
+                ty2++;
+            } else if (ty1 > full_y1) {
+                ty1--;
+            }
+        }
+    }
+
+    const int32_t crop_w = tx2 - tx1 + 1;
+    const int32_t crop_h = ty2 - ty1 + 1;
+    // lv_draw_sw_transform writes RGB565 and A8 planes even when src is opaque RGB565.
+    size_t transform_bytes = (size_t)crop_w * (size_t)crop_h * (sizeof(uint16_t) + sizeof(uint8_t));
+    uint8_t *pixels = heap_caps_malloc(transform_bytes, MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT);
     if (!pixels) {
         return;
     }
@@ -124,22 +211,25 @@ void system_ui_home_lobster_scroll_locked(system_ui_home_lobster_handle_t handle
         cx, cy
     };
     draw.antialias = false;
-    lv_area_t area = {cx - w / 2, cy - h / 2, cx + w / 2 - 1, cy + h / 2 - 1};
-    const lv_image_header_t *src = &handle->source.header;
+    lv_area_t area = {tx1, ty1, tx2, ty2};
     lv_draw_sw_transform(&area, handle->source.data, src->w, src->h, src->stride, &draw, NULL, src->cf, pixels);
+    bool opaque = (src->cf == LV_COLOR_FORMAT_RGB565);
     handle->scroll_source = (lv_image_dsc_t) {
         .header = {
             .magic = LV_IMAGE_HEADER_MAGIC,
-            .cf = LV_COLOR_FORMAT_RGB565A8,
-            .w = w,
-            .h = h,
-            .stride = w * sizeof(uint16_t),
+            .cf = opaque ? LV_COLOR_FORMAT_RGB565 : LV_COLOR_FORMAT_RGB565A8,
+            .w = crop_w,
+            .h = crop_h,
+            .stride = crop_w * sizeof(uint16_t),
         },
         .data = pixels,
-        .data_size = bytes,
+        .data_size = opaque ? (size_t)crop_w * (size_t)crop_h * sizeof(uint16_t) : transform_bytes,
     };
+    int32_t dx = (tx1 - full_x1) - (w - crop_w) / 2;
+    int32_t dy = (ty1 - full_y1) - (h - crop_h) / 2;
     lv_image_set_scale(handle->image, LV_SCALE_NONE);
     lv_image_set_src(handle->image, &handle->scroll_source);
+    lv_obj_align(handle->image, LV_ALIGN_CENTER, dx, handle->base_offset_y + dy);
 #endif
 }
 
@@ -156,6 +246,9 @@ void system_ui_home_lobster_render_locked(system_ui_home_lobster_handle_t handle
 {
     if (!handle || !playback) {
         return;
+    }
+    if (handle->scroll_source.data) {
+        release_scroll_frame(handle);
     }
     // Draw the latest pose without replaying missed frames.
     lobster_pose_t pose = playback->pose;
@@ -201,6 +294,24 @@ void system_ui_home_lobster_delete_locked(system_ui_home_lobster_handle_t *handl
         if (view->source.data) {
             lv_image_cache_drop(&view->source);
         }
+    }
+    lobster_scene_destroy(view->scene);
+    view->scene = NULL;
+    free(view->pixels);
+    view->pixels = NULL;
+    free(view);
+}
+
+void system_ui_home_lobster_release_detached(system_ui_home_lobster_handle_t *handle)
+{
+    if (!handle || !*handle) {
+        return;
+    }
+    system_ui_home_lobster_handle_t view = *handle;
+    *handle = NULL;
+    if (view->scroll_source.data) {
+        free((void *)view->scroll_source.data);
+        view->scroll_source.data = NULL;
     }
     lobster_scene_destroy(view->scene);
     view->scene = NULL;
@@ -322,6 +433,7 @@ esp_err_t system_ui_home_lobster_configure_locked(system_ui_home_lobster_handle_
     }
 
     // Retain playback when changing costumes.
+    view->base_offset_y = offset;
     lv_image_set_scale(view->image, scale);
     lv_obj_align(view->image, LV_ALIGN_CENTER, 0, offset);
     view->rendered_pose = LOBSTER_POSE_COUNT;

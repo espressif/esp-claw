@@ -4,13 +4,98 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "launcher_icon.h"
+
+#include <math.h>
+#include <stdlib.h>
+#include <string.h>
+
 #include "sdkconfig.h"
+
+#define SYSTEM_UI_LAUNCHER_ICON_BORDER_R5 17U /* #8EA4BC */
+#define SYSTEM_UI_LAUNCHER_ICON_BORDER_G6 41U
+#define SYSTEM_UI_LAUNCHER_ICON_BORDER_B5 23U
+#define SYSTEM_UI_LAUNCHER_ICON_BORDER_MIX_NUM 61U /* ~24% border blend */
+#define SYSTEM_UI_LAUNCHER_ICON_BORDER_MIX_DEN 256U
+
+static uint16_t blend_rgb565_border(uint16_t px)
+{
+    uint32_t keep = SYSTEM_UI_LAUNCHER_ICON_BORDER_MIX_DEN - SYSTEM_UI_LAUNCHER_ICON_BORDER_MIX_NUM;
+    uint32_t r = (((px >> 11) & 0x1FU) * keep + SYSTEM_UI_LAUNCHER_ICON_BORDER_R5 * SYSTEM_UI_LAUNCHER_ICON_BORDER_MIX_NUM + 128U) >> 8;
+    uint32_t g = (((px >> 5) & 0x3FU) * keep + SYSTEM_UI_LAUNCHER_ICON_BORDER_G6 * SYSTEM_UI_LAUNCHER_ICON_BORDER_MIX_NUM + 128U) >> 8;
+    uint32_t b = ((px & 0x1FU) * keep + SYSTEM_UI_LAUNCHER_ICON_BORDER_B5 * SYSTEM_UI_LAUNCHER_ICON_BORDER_MIX_NUM + 128U) >> 8;
+    return (uint16_t)((r << 11) | (g << 5) | b);
+}
+
+void system_ui_launcher_bake_rounded_icon_rgb565a8(const uint16_t *src_rgb565,
+                                                   uint16_t side,
+                                                   uint16_t corner_radius,
+                                                   uint8_t *dst_rgb565a8)
+{
+    if (!src_rgb565 || !dst_rgb565a8 || side == 0) {
+        return;
+    }
+    size_t pixel_count = (size_t)side * (size_t)side;
+    size_t color_bytes = pixel_count * sizeof(uint16_t);
+    uint16_t *dst_px = (uint16_t *)dst_rgb565a8;
+    uint8_t *dst_alpha = dst_rgb565a8 + color_bytes;
+
+    if (src_rgb565 != dst_px) {
+        memmove(dst_px, src_rgb565, color_bytes);
+    }
+
+    if (corner_radius == 0) {
+        memset(dst_alpha, 0xFF, pixel_count);
+        for (uint16_t y = 0; y < side; y++) {
+            for (uint16_t x = 0; x < side; x++) {
+                if (x == 0 || y == 0 || x == side - 1 || y == side - 1) {
+                    size_t idx = (size_t)y * side + x;
+                    dst_px[idx] = blend_rgb565_border(dst_px[idx]);
+                }
+            }
+        }
+        return;
+    }
+
+    uint16_t max_r = (uint16_t)(side / 2U);
+    float r = (float)(corner_radius < max_r ? corner_radius : max_r);
+    float half = (float)side * 0.5f;
+    float inner_half = half - r;
+
+    for (uint16_t y = 0; y < side; y++) {
+        float py = fabsf(((float)y + 0.5f) - half) - inner_half;
+        float oy = py > 0.0f ? py : 0.0f;
+        for (uint16_t x = 0; x < side; x++) {
+            float px = fabsf(((float)x + 0.5f) - half) - inner_half;
+            float ox = px > 0.0f ? px : 0.0f;
+            float inside = px > py ? px : py;
+            float dist = sqrtf(ox * ox + oy * oy) + (inside < 0.0f ? inside : 0.0f) - r;
+            size_t idx = (size_t)y * side + x;
+
+            if (dist >= 0.5f) {
+                dst_px[idx] = 0;
+                dst_alpha[idx] = 0;
+            } else if (dist <= -0.5f) {
+                dst_alpha[idx] = 255;
+                if (dist > -1.5f) {
+                    dst_px[idx] = blend_rgb565_border(dst_px[idx]);
+                }
+            } else {
+                long a = lroundf((0.5f - dist) * 255.0f);
+                if (a < 0) {
+                    a = 0;
+                } else if (a > 255) {
+                    a = 255;
+                }
+                dst_alpha[idx] = (uint8_t)a;
+                dst_px[idx] = blend_rgb565_border(dst_px[idx]);
+            }
+        }
+    }
+}
 
 #if !CONFIG_IDF_TARGET_LINUX
 
 #include <limits.h>
-#include <stdlib.h>
-#include <string.h>
 
 #include "esp_check.h"
 #include "esp_jpeg_dec.h"
@@ -120,8 +205,8 @@ static void scale_rgb565(const uint8_t *src, uint16_t src_w, uint16_t src_h,
 }
 
 esp_err_t system_ui_launcher_decode_jpeg_icon(const uint8_t *jpeg_data, size_t jpeg_data_size,
-                                              uint16_t target_side, uint8_t **out_pixels,
-                                              size_t *out_pixels_size)
+                                              uint16_t target_side, uint16_t corner_radius,
+                                              uint8_t **out_pixels, size_t *out_pixels_size)
 {
     jpeg_dec_config_t config = DEFAULT_JPEG_DEC_CONFIG();
     jpeg_dec_handle_t decoder = NULL;
@@ -130,6 +215,7 @@ esp_err_t system_ui_launcher_decode_jpeg_icon(const uint8_t *jpeg_data, size_t j
     uint8_t *decoded = NULL;
     uint8_t *scaled = NULL;
     int decoded_len = 0;
+    size_t output_size = 0;
     jpeg_error_t jpeg_err;
 
     ESP_RETURN_ON_FALSE(jpeg_data && jpeg_data_size > 0 && jpeg_data_size <= INT_MAX && target_side > 0 && out_pixels && out_pixels_size,
@@ -175,7 +261,9 @@ esp_err_t system_ui_launcher_decode_jpeg_icon(const uint8_t *jpeg_data, size_t j
         return ESP_FAIL;
     }
 
-    scaled = calloc(1, (size_t)target_side * target_side * sizeof(uint16_t));
+    /* Allocate RGB565 pixels followed by the A8 plane so rounded corners and border are baked once at load time. */
+    output_size = (size_t)target_side * (size_t)target_side * (sizeof(uint16_t) + sizeof(uint8_t));
+    scaled = calloc(1, output_size);
     if (!scaled) {
         ESP_LOGE(SYSTEM_UI_TAG, "alloc scaled launcher icon failed");
         jpeg_free_align(decoded);
@@ -185,20 +273,22 @@ esp_err_t system_ui_launcher_decode_jpeg_icon(const uint8_t *jpeg_data, size_t j
     jpeg_free_align(decoded);
     decoded = NULL;
 
+    system_ui_launcher_bake_rounded_icon_rgb565a8((const uint16_t *)scaled, target_side, corner_radius, scaled);
     *out_pixels = scaled;
-    *out_pixels_size = (size_t)target_side * target_side * sizeof(uint16_t);
+    *out_pixels_size = output_size;
     return ESP_OK;
 }
 
 #else
 
 esp_err_t system_ui_launcher_decode_jpeg_icon(const uint8_t *jpeg_data, size_t jpeg_data_size,
-                                              uint16_t target_side, uint8_t **out_pixels,
-                                              size_t *out_pixels_size)
+                                              uint16_t target_side, uint16_t corner_radius,
+                                              uint8_t **out_pixels, size_t *out_pixels_size)
 {
     (void)jpeg_data;
     (void)jpeg_data_size;
     (void)target_side;
+    (void)corner_radius;
     if (out_pixels) {
         *out_pixels = NULL;
     }

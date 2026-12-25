@@ -748,6 +748,7 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
     TEST_ASSERT_EQUAL_STRING("1/2", lv_label_get_text(s_home.launcher.pages[0].page_label));
     TEST_ASSERT_EQUAL_STRING("2/2", lv_label_get_text(s_home.launcher.pages[1].page_label));
     TEST_ASSERT_TRUE(lv_obj_has_flag(s_home.launcher.pages[0].decor_image, LV_OBJ_FLAG_HIDDEN));
+    TEST_ASSERT_EQUAL_UINT8(LV_OPA_TRANSP, lv_obj_get_style_bg_opa(s_home.launcher.apps->title_label, 0));
     TEST_ASSERT_TRUE(lv_obj_has_flag(s_home.launcher.pages[1].decor_image, LV_OBJ_FLAG_HIDDEN));
 
     system_ui_home_theme_t next = {0};
@@ -761,16 +762,33 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
     assert_color_eq(0x063b38, lv_obj_get_style_bg_color(s_home.launcher.apps->icon_box, 0));
     assert_color_eq(0x287d76, lv_obj_get_style_border_color(s_home.launcher.apps->icon_box, 0));
     assert_color_eq(0xfff4df, lv_obj_get_style_text_color(s_home.launcher.apps->title_label, 0));
+    TEST_ASSERT_EQUAL_UINT8(LV_OPA_60, lv_obj_get_style_bg_opa(s_home.launcher.apps->title_label, 0));
     assert_color_eq(0xfff4df, lv_obj_get_style_bg_color(s_home.launcher.apps->card, LV_STATE_PRESSED));
     assert_color_eq(0xa8d6ca, lv_obj_get_style_text_color(s_home.launcher.pages[1].page_label, 0));
 
-    // Direct sceneA -> sceneB switch updates header_dsc, card pressed color, and both pages.
+    // Direct sceneA -> sceneB switch updates pre-scaled 1:1 header_dsc, card pressed color, and both pages.
+    system_ui_launcher_header_layout_t expected_hl = system_ui_launcher_compute_header_layout(
+                                                         480, 480, system_ui_fonts_launcher(&s_fonts), true);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)expected_hl.scaled_w, s_home.launcher.header_dsc.header.w);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)expected_hl.scaled_h, s_home.launcher.header_dsc.header.h);
+    TEST_ASSERT_EQUAL_UINT32(LV_SCALE_NONE, lv_image_get_scale(s_home.launcher.pages[1].decor_image));
+    uint8_t *prev_header_copy = malloc(s_home.launcher.header_dsc.data_size);
+    TEST_ASSERT_NOT_NULL(prev_header_copy);
+    size_t prev_header_size = s_home.launcher.header_dsc.data_size;
+    memcpy(prev_header_copy, s_home.launcher.header_dsc.data, prev_header_size);
+
     TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_theme_load("festive_alt", 480, 480, &next));
-    const uint8_t *alt_header = next.launcher_header;
     TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_commit_theme_locked(&s_home, &next));
     system_ui_home_theme_release(&next);
-    TEST_ASSERT_EQUAL_PTR(alt_header, s_home.launcher.header_dsc.data);
+    TEST_ASSERT_NOT_NULL(s_home.launcher.header_dsc.data);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)expected_hl.scaled_w, s_home.launcher.header_dsc.header.w);
+    TEST_ASSERT_EQUAL_UINT32((uint32_t)expected_hl.scaled_h, s_home.launcher.header_dsc.header.h);
+    TEST_ASSERT_EQUAL_UINT32(LV_SCALE_NONE, lv_image_get_scale(s_home.launcher.pages[1].decor_image));
     TEST_ASSERT_EQUAL_PTR(&s_home.launcher.header_dsc, lv_image_get_src(s_home.launcher.pages[1].decor_image));
+    TEST_ASSERT_EQUAL_UINT32(prev_header_size, s_home.launcher.header_dsc.data_size);
+    TEST_ASSERT_TRUE(memcmp(prev_header_copy, s_home.launcher.header_dsc.data, prev_header_size) != 0);
+    free(prev_header_copy);
+    prev_header_copy = NULL;
     assert_color_eq(0xddeeff, lv_obj_get_style_bg_color(s_home.launcher.apps->icon_box, 0));
     assert_color_eq(0x112233, lv_obj_get_style_bg_color(s_home.launcher.apps->card, LV_STATE_PRESSED));
 
@@ -779,6 +797,7 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
     system_ui_home_theme_release(&next);
     TEST_ASSERT_NOT_NULL(s_home.wallpaper);
     TEST_ASSERT_TRUE(lv_obj_has_flag(s_home.launcher.pages[0].decor_image, LV_OBJ_FLAG_HIDDEN));
+    TEST_ASSERT_EQUAL_UINT8(LV_OPA_60, lv_obj_get_style_bg_opa(s_home.launcher.apps->title_label, 0));
     TEST_ASSERT_TRUE(lv_obj_has_flag(s_home.launcher.pages[1].decor_image, LV_OBJ_FLAG_HIDDEN));
     assert_color_eq(SYSTEM_UI_COLOR_SURFACE, lv_obj_get_style_bg_color(s_home.launcher.apps->icon_box, 0));
     assert_color_eq(SYSTEM_UI_COLOR_BORDER, lv_obj_get_style_border_color(s_home.launcher.apps->icon_box, 0));
@@ -789,6 +808,7 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
     TEST_ASSERT_NULL(s_home.wallpaper);
     TEST_ASSERT_FALSE(system_ui_scene_view_has_character(&s_home.scene_view));
     TEST_ASSERT_TRUE(lv_obj_has_flag(s_home.launcher.pages[0].decor_image, LV_OBJ_FLAG_HIDDEN));
+    TEST_ASSERT_EQUAL_UINT8(LV_OPA_TRANSP, lv_obj_get_style_bg_opa(s_home.launcher.apps->title_label, 0));
 
     TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_theme_load("festive", 480, 480, &next));
     TEST_ASSERT_EQUAL(ESP_OK, system_ui_home_commit_theme_locked(&s_home, &next));
@@ -835,6 +855,12 @@ TEST_CASE("scene theme optional palette, wallpaper ownership and real launcher t
         system_ui_launcher_header_layout_t hl = system_ui_launcher_compute_header_layout(w, h, launcher_font, true);
         TEST_ASSERT_GREATER_OR_EQUAL_INT32(0, hl.y);
         TEST_ASSERT_LESS_THAN_INT32(hl.grid_top, hl.y + hl.scaled_h);
+        if (w == 320 && h == 240) {
+            // Verify near-native upscales (273 with a 14px launcher font) snap to 1:1.
+            system_ui_launcher_header_layout_t snap_hl = system_ui_launcher_compute_header_layout(
+                                                             w, h, &lv_font_montserrat_14, true);
+            TEST_ASSERT_EQUAL_UINT32(LV_SCALE_NONE, snap_hl.scale);
+        }
         if (w >= 800) {
             TEST_ASSERT_INT_WITHIN(1, w / 2, hl.x + hl.scaled_w / 2);
         }
@@ -1012,4 +1038,102 @@ TEST_CASE("home layouts, composed poses, QR toggle, launcher swipe, display owne
     test_home_layout(1024, 600, true);
     test_home_layout(135, 240, false);
     lv_deinit();
+}
+
+TEST_CASE("launcher icon rounded RGB565A8 baking", "[system_ui]")
+{
+    enum {
+        ICON_SIDE = 64,
+        ICON_PIXELS = ICON_SIDE * ICON_SIDE,
+        ICON_COLOR_BYTES = ICON_PIXELS * sizeof(uint16_t),
+        ICON_RGB565A8_BYTES = ICON_COLOR_BYTES + ICON_PIXELS,
+        ICON_RADIUS = 12,
+    };
+    const uint16_t fill_px = 0x3C9EU;
+    uint16_t *src = malloc(ICON_COLOR_BYTES);
+    uint8_t *out_of_place = calloc(1, ICON_RGB565A8_BYTES);
+    uint8_t *in_place = calloc(1, ICON_RGB565A8_BYTES);
+    TEST_ASSERT_NOT_NULL(src);
+    TEST_ASSERT_NOT_NULL(out_of_place);
+    TEST_ASSERT_NOT_NULL(in_place);
+
+    for (size_t i = 0; i < ICON_PIXELS; ++i) {
+        src[i] = fill_px;
+    }
+    memcpy(in_place, src, ICON_COLOR_BYTES);
+
+    system_ui_launcher_bake_rounded_icon_rgb565a8(src, ICON_SIDE, ICON_RADIUS, out_of_place);
+    system_ui_launcher_bake_rounded_icon_rgb565a8((const uint16_t *)in_place, ICON_SIDE, ICON_RADIUS, in_place);
+    TEST_ASSERT_EQUAL_MEMORY(out_of_place, in_place, ICON_RGB565A8_BYTES);
+
+    const uint16_t *px = (const uint16_t *)out_of_place;
+    const uint8_t *alpha = out_of_place + ICON_COLOR_BYTES;
+    size_t corners[] = {
+        0,
+        ICON_SIDE - 1,
+        (ICON_SIDE - 1) * ICON_SIDE,
+        (ICON_SIDE - 1) * ICON_SIDE + ICON_SIDE - 1,
+    };
+    for (size_t i = 0; i < sizeof(corners) / sizeof(corners[0]); ++i) {
+        TEST_ASSERT_EQUAL_UINT8(0, alpha[corners[i]]);
+        TEST_ASSERT_EQUAL_HEX16(0, px[corners[i]]);
+    }
+    size_t center = (ICON_SIDE / 2) * ICON_SIDE + (ICON_SIDE / 2);
+    TEST_ASSERT_EQUAL_UINT8(255, alpha[center]);
+    TEST_ASSERT_EQUAL_HEX16(fill_px, px[center]);
+
+    system_ui_launcher_bake_rounded_icon_rgb565a8(src, ICON_SIDE, 0, out_of_place);
+    for (size_t i = 0; i < ICON_PIXELS; ++i) {
+        TEST_ASSERT_EQUAL_UINT8(255, alpha[i]);
+    }
+    TEST_ASSERT_EQUAL_HEX16(fill_px, px[center]);
+
+    free(src);
+    src = NULL;
+    free(out_of_place);
+    out_of_place = NULL;
+    free(in_place);
+    in_place = NULL;
+}
+
+TEST_CASE("launcher RGB565A8 header scaling preserves color and alpha", "[system_ui]")
+{
+    enum {
+        SRC_W = 8,
+        SRC_H = 4,
+        DST_W = 16,
+        DST_H = 6,
+    };
+    const uint16_t fill_px = 0x5AD6U;
+    const uint8_t fill_alpha = 180U;
+    size_t src_color_bytes = (size_t)SRC_W * SRC_H * sizeof(uint16_t);
+    size_t src_total = src_color_bytes + (size_t)SRC_W * SRC_H;
+    uint8_t *src = malloc(src_total);
+    TEST_ASSERT_NOT_NULL(src);
+    uint16_t *src_px = (uint16_t *)src;
+    uint8_t *src_a = src + src_color_bytes;
+    for (size_t i = 0; i < (size_t)SRC_W * SRC_H; ++i) {
+        src_px[i] = fill_px;
+        src_a[i] = fill_alpha;
+    }
+
+    uint8_t *dst = NULL;
+    size_t dst_size = 0;
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, system_ui_launcher_scale_rgb565a8(NULL, SRC_W, SRC_H, DST_W, DST_H, &dst, &dst_size));
+    TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, system_ui_launcher_scale_rgb565a8(src, 0, SRC_H, DST_W, DST_H, &dst, &dst_size));
+    TEST_ASSERT_EQUAL(ESP_OK, system_ui_launcher_scale_rgb565a8(src, SRC_W, SRC_H, DST_W, DST_H, &dst, &dst_size));
+    TEST_ASSERT_NOT_NULL(dst);
+    TEST_ASSERT_EQUAL_UINT32((size_t)DST_W * DST_H * 3U, dst_size);
+
+    const uint16_t *dst_px = (const uint16_t *)dst;
+    const uint8_t *dst_a = dst + (size_t)DST_W * DST_H * sizeof(uint16_t);
+    for (size_t i = 0; i < (size_t)DST_W * DST_H; ++i) {
+        TEST_ASSERT_EQUAL_HEX16(fill_px, dst_px[i]);
+        TEST_ASSERT_EQUAL_UINT8(fill_alpha, dst_a[i]);
+    }
+
+    free(dst);
+    dst = NULL;
+    free(src);
+    src = NULL;
 }

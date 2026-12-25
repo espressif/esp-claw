@@ -34,6 +34,7 @@ typedef struct system_ui_launcher_app_t {
     uint8_t *icon_data;
     size_t icon_data_size;
     uint16_t icon_side;
+    uint16_t icon_radius;
     int order;
     struct system_ui_launcher_app_t *next;
 } system_ui_launcher_app_t;
@@ -70,6 +71,7 @@ typedef struct {
     size_t page_count;
 #if CONFIG_SYSTEM_UI_SCENE_SUPPORT
     lv_image_dsc_t header_dsc;
+    uint8_t *header_scaled_data;
 #endif
     system_ui_launcher_tap_cb_t on_tap;
     void *tap_ctx;

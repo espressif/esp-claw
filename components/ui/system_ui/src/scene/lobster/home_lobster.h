@@ -35,6 +35,8 @@ void system_ui_home_lobster_render_locked(system_ui_home_lobster_handle_t handle
                                           const lobster_playback_t *playback,
                                           int64_t now_us);
 void system_ui_home_lobster_delete_locked(system_ui_home_lobster_handle_t *handle);
+/* Free non-LVGL allocations after the owning display has already been torn down. */
+void system_ui_home_lobster_release_detached(system_ui_home_lobster_handle_t *handle);
 
 #if CONFIG_SYSTEM_UI_DIAGNOSTIC_LOG
 void system_ui_home_lobster_reset_sample_locked(system_ui_home_lobster_handle_t handle);
