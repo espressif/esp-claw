@@ -13,6 +13,7 @@
 #include <string.h>
 #include "canvas2d_text.h"
 #include "claw_lua_module.h"
+#include "claw_utils_font.h"
 #include "lua_display_paint.h"
 
 #define DISPLAY_FONT_MT "display.FontFace"
@@ -24,6 +25,7 @@
 
 struct lua_display_font_t {
     canvas2d_font_handle_t handle;  /*!< Loaded font, or NULL once closed */
+    claw_utils_font_t asset;        /*!< Shared cache ref or private backing bytes */
     char family[FONT_FAMILY_MAX];   /*!< Family name as registered */
 };
 
@@ -535,8 +537,10 @@ const luaL_Reg lua_display_text_methods[] = {
 static int font_close(lua_State *L)
 {
     lua_display_font_t *font = luaL_checkudata(L, 1, DISPLAY_FONT_MT);
+    /* Destroy the canvas2d handle before releasing the backing font bytes it borrows. */
     canvas2d_font_delete(font->handle);
     font->handle = NULL;
+    claw_utils_font_release(&font->asset);
     return 0;
 }
 
@@ -553,7 +557,20 @@ static int font_load(lua_State *L)
     memset(font, 0, sizeof(*font));
     memcpy(font->family, family, family_length);
     luaL_setmetatable(L, DISPLAY_FONT_MT);
-    esp_err_t err = canvas2d_font_create(path, &font->handle);
+    esp_err_t err = claw_utils_font_acquire(path, &font->asset);
+    if (err != ESP_OK) {
+        if (err == ESP_ERR_NO_MEM) {
+            return claw_lua_module_error(L, "no_memory", "not enough memory for the font");
+        }
+        if (err == ESP_ERR_INVALID_SIZE) {
+            return claw_lua_module_error(L, "invalid_font", "font file is not a supported font");
+        }
+        return claw_lua_module_error(L, "not_found", "font file could not be opened");
+    }
+    err = canvas2d_font_create_memory(font->asset.bytes, font->asset.size, &font->handle);
+    if (err != ESP_OK) {
+        claw_utils_font_release(&font->asset);
+    }
     switch (err) {
     case ESP_OK:
         break;

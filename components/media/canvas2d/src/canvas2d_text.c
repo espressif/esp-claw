@@ -32,11 +32,13 @@
 static const char *TAG = "canvas2d_text";
 
 struct canvas2d_font_t {
-    c2d_ttf_t *ttf; /* vector outlines, or NULL for a DFN1 bitmap font */
+    c2d_ttf_t *ttf;         /* vector outlines, or NULL for a DFN1 bitmap font */
+    void *owned_data;       /* heap buffer owned by file-loaded fonts, or NULL when borrowed */
+    const uint8_t *records; /* DFN1 glyph record table */
+    const uint8_t *bitmaps; /* DFN1 packed 1bpp glyph bitmaps */
     int16_t ascent, descent, default_advance;
     uint32_t count, fallback;
     size_t bitmap_size;
-    uint8_t data[];
 };
 
 typedef struct {
@@ -83,7 +85,7 @@ static const uint8_t *find_record(canvas2d_font_handle_t font, uint32_t cp)
     uint32_t lo = 0, hi = font->count;
     while (lo < hi) {
         uint32_t mid = lo + (hi - lo) / 2;
-        const uint8_t *record = font->data + mid * FONT_RECORD_SIZE;
+        const uint8_t *record = font->records + mid * FONT_RECORD_SIZE;
         uint32_t code = read32(record);
         if (code == cp) {
             return record;
@@ -97,32 +99,83 @@ static const uint8_t *find_record(canvas2d_font_handle_t font, uint32_t cp)
     return NULL;
 }
 
-/* Read a whole vector font file into a font handle. */
-static esp_err_t load_vector(FILE *file, canvas2d_font_handle_t *ret_font)
+esp_err_t canvas2d_font_create_memory(const uint8_t *data, size_t size, canvas2d_font_handle_t *ret_font)
 {
-    if (fseek(file, 0, SEEK_END) != 0) {
+    if (!data || !ret_font) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *ret_font = NULL;
+    if (size >= FONT_MAGIC_SIZE && c2d_ttf_is_font(data, size)) {
+        if (size > FONT_VECTOR_MAX_BYTES) {
+            return ESP_ERR_INVALID_SIZE;
+        }
+        canvas2d_font_handle_t font = calloc(1, sizeof(*font));
+        if (!font) {
+            return ESP_ERR_NO_MEM;
+        }
+        esp_err_t err = c2d_ttf_create(data, size, &font->ttf);
+        if (err != ESP_OK) {
+            free(font);
+            font = NULL;
+            return err;
+        }
+        *ret_font = font;
+        return ESP_OK;
+    }
+    if (size < FONT_HEADER_SIZE || size > FONT_MAX_BYTES || memcmp(data, "DFN1", FONT_MAGIC_SIZE)) {
         return ESP_ERR_INVALID_SIZE;
     }
-    long size = ftell(file);
-    if (size < FONT_MAGIC_SIZE || size > FONT_VECTOR_MAX_BYTES || fseek(file, 0, SEEK_SET) != 0) {
+    int ascent = read_s16(data + 4), descent = read_s16(data + 6), default_advance = read_s16(data + 8);
+    uint32_t count = read32(data + 12), fallback = read32(data + 16);
+    if (read16(data + 10) != 0 || ascent < 0 || descent < 0 || ascent + descent < 1 ||
+            ascent + descent > CANVAS2D_FONT_MAX_SIZE || default_advance < 1 || default_advance > CANVAS2D_FONT_MAX_SIZE ||
+            !count || count > FONT_MAX_GLYPHS || (fallback != FONT_NO_FALLBACK && !valid_codepoint(fallback))) {
         return ESP_ERR_INVALID_SIZE;
     }
-    uint8_t *data = malloc((size_t)size);
+    size_t index_size = (size_t)count * FONT_RECORD_SIZE;
+    size_t payload_size = size - FONT_HEADER_SIZE;
+    if (payload_size < index_size) {
+        return ESP_ERR_INVALID_SIZE;
+    }
     canvas2d_font_handle_t font = calloc(1, sizeof(*font));
-    if (!data || !font) {
-        free(data);
-        free(font);
+    if (!font) {
         return ESP_ERR_NO_MEM;
     }
-    if (fread(data, 1, (size_t)size, file) != (size_t)size || fgetc(file) != EOF || ferror(file)) {
-        free(data);
-        free(font);
-        return ESP_ERR_INVALID_SIZE;
+    font->records = data + FONT_HEADER_SIZE;
+    font->bitmaps = font->records + index_size;
+    font->ascent = ascent;
+    font->descent = descent;
+    font->default_advance = default_advance;
+    font->count = count;
+    font->fallback = fallback;
+    font->bitmap_size = payload_size - index_size;
+    size_t bitmap_offset = 0;
+    uint32_t previous = 0;
+    for (uint32_t i = 0; i < count; i++) {
+        const uint8_t *record = font->records + i * FONT_RECORD_SIZE;
+        uint32_t cp = read32(record), offset = read32(record + 4);
+        int advance = read_s16(record + 8), x_offset = read_s16(record + 10), y_offset = read_s16(record + 12);
+        unsigned width = read16(record + 14), height = read16(record + 16);
+        size_t glyph_size = ((width + 7) / 8) * height;
+        bool valid_box = ((!width && !height) || (width && height && width <= CANVAS2D_FONT_MAX_SIZE &&
+                                                  height <= CANVAS2D_FONT_MAX_SIZE)) &&
+                         x_offset >= -CANVAS2D_FONT_MAX_SIZE && x_offset <= CANVAS2D_FONT_MAX_SIZE &&
+                         y_offset >= -descent && y_offset + (int)height <= ascent;
+        if (!valid_codepoint(cp) || (i && cp <= previous) || offset != bitmap_offset || advance < 0 ||
+                advance > CANVAS2D_FONT_MAX_SIZE || !valid_box || bitmap_offset > font->bitmap_size ||
+                glyph_size > font->bitmap_size - bitmap_offset) {
+            ESP_LOGE(TAG, "invalid glyph record: %" PRIu32, i);
+            free(font);
+            font = NULL;
+            return ESP_ERR_INVALID_SIZE;
+        }
+        bitmap_offset += glyph_size;
+        previous = cp;
     }
-    esp_err_t err = c2d_ttf_create(data, (size_t)size, &font->ttf);
-    if (err != ESP_OK) {
+    if (bitmap_offset != font->bitmap_size || (fallback != FONT_NO_FALLBACK && !find_record(font, fallback))) {
         free(font);
-        return err;
+        font = NULL;
+        return ESP_ERR_INVALID_SIZE;
     }
     *ret_font = font;
     return ESP_OK;
@@ -140,79 +193,46 @@ esp_err_t canvas2d_font_create(const char *path, canvas2d_font_handle_t *ret_fon
         return ESP_ERR_NOT_FOUND;
     }
     esp_err_t err = ESP_ERR_INVALID_SIZE;
+    uint8_t *buf = NULL;
     canvas2d_font_handle_t font = NULL;
     uint8_t header[FONT_HEADER_SIZE];
     size_t header_bytes = fread(header, 1, sizeof(header), file);
+    long min_bytes = 0;
+    long max_bytes = 0;
     if (header_bytes >= FONT_MAGIC_SIZE && c2d_ttf_is_font(header, header_bytes)) {
-        err = load_vector(file, &font);
-        goto done;
-    }
-    if (header_bytes != sizeof(header) || memcmp(header, "DFN1", FONT_MAGIC_SIZE)) {
-        goto done;
-    }
-    int ascent = read_s16(header + 4), descent = read_s16(header + 6), default_advance = read_s16(header + 8);
-    uint32_t count = read32(header + 12), fallback = read32(header + 16);
-    if (read16(header + 10) != 0 || ascent < 0 || descent < 0 || ascent + descent < 1 ||
-            ascent + descent > CANVAS2D_FONT_MAX_SIZE || default_advance < 1 || default_advance > CANVAS2D_FONT_MAX_SIZE ||
-            !count || count > FONT_MAX_GLYPHS || (fallback != FONT_NO_FALLBACK && !valid_codepoint(fallback))) {
+        min_bytes = FONT_MAGIC_SIZE;
+        max_bytes = FONT_VECTOR_MAX_BYTES;
+    } else if (header_bytes == sizeof(header) && !memcmp(header, "DFN1", FONT_MAGIC_SIZE)) {
+        min_bytes = FONT_HEADER_SIZE;
+        max_bytes = FONT_MAX_BYTES;
+    } else {
         goto done;
     }
     if (fseek(file, 0, SEEK_END) != 0) {
         goto done;
     }
     long file_size = ftell(file);
-    size_t index_size = (size_t)count * FONT_RECORD_SIZE;
-    if (file_size < FONT_HEADER_SIZE || file_size > FONT_MAX_BYTES || (size_t)file_size - FONT_HEADER_SIZE < index_size) {
+    if (file_size < min_bytes || file_size > max_bytes || fseek(file, 0, SEEK_SET) != 0) {
         goto done;
     }
-    size_t data_size = (size_t)file_size - FONT_HEADER_SIZE;
-    if (fseek(file, FONT_HEADER_SIZE, SEEK_SET) != 0) {
-        goto done;
-    }
-    font = malloc(sizeof(*font) + data_size);
-    if (!font) {
+    buf = malloc((size_t)file_size);
+    if (!buf) {
         err = ESP_ERR_NO_MEM;
         goto done;
     }
-    font->ttf = NULL;
-    font->ascent = ascent;
-    font->descent = descent;
-    font->default_advance = default_advance;
-    font->count = count;
-    font->fallback = fallback;
-    font->bitmap_size = data_size - index_size;
-    if (fread(font->data, 1, data_size, file) != data_size || fgetc(file) != EOF || ferror(file)) {
+    if (fread(buf, 1, (size_t)file_size, file) != (size_t)file_size || fgetc(file) != EOF || ferror(file)) {
         goto done;
     }
-    size_t bitmap_offset = 0;
-    uint32_t previous = 0;
-    for (uint32_t i = 0; i < count; i++) {
-        const uint8_t *record = font->data + i * FONT_RECORD_SIZE;
-        uint32_t cp = read32(record), offset = read32(record + 4);
-        int advance = read_s16(record + 8), x_offset = read_s16(record + 10), y_offset = read_s16(record + 12);
-        unsigned width = read16(record + 14), height = read16(record + 16);
-        size_t glyph_size = ((width + 7) / 8) * height;
-        bool valid_box = ((!width && !height) || (width && height && width <= CANVAS2D_FONT_MAX_SIZE &&
-                                                  height <= CANVAS2D_FONT_MAX_SIZE)) &&
-                         x_offset >= -CANVAS2D_FONT_MAX_SIZE && x_offset <= CANVAS2D_FONT_MAX_SIZE &&
-                         y_offset >= -descent && y_offset + (int)height <= ascent;
-        if (!valid_codepoint(cp) || (i && cp <= previous) || offset != bitmap_offset || advance < 0 ||
-                advance > CANVAS2D_FONT_MAX_SIZE || !valid_box || bitmap_offset > font->bitmap_size ||
-                glyph_size > font->bitmap_size - bitmap_offset) {
-            ESP_LOGE(TAG, "invalid glyph record: %" PRIu32, i);
-            goto done;
-        }
-        bitmap_offset += glyph_size;
-        previous = cp;
+    err = canvas2d_font_create_memory(buf, (size_t)file_size, &font);
+    if (err == ESP_OK) {
+        font->owned_data = buf;
+        buf = NULL;
     }
-    if (bitmap_offset != font->bitmap_size || (fallback != FONT_NO_FALLBACK && !find_record(font, fallback))) {
-        goto done;
-    }
-    err = ESP_OK;
 done:
     fclose(file);
     if (err != ESP_OK) {
-        free(font);
+        free(buf);
+        buf = NULL;
         ESP_LOGE(TAG, "font load failed: %s", esp_err_to_name(err));
     } else {
         *ret_font = font;
@@ -222,9 +242,13 @@ done:
 
 void canvas2d_font_delete(canvas2d_font_handle_t font)
 {
-    if (font) {
-        c2d_ttf_delete(font->ttf);
+    if (!font) {
+        return;
     }
+    c2d_ttf_delete(font->ttf);
+    font->ttf = NULL;
+    free(font->owned_data);
+    font->owned_data = NULL;
     free(font);
 }
 
@@ -333,7 +357,7 @@ static esp_err_t glyph_view(const font_view_t *font, uint32_t cp, glyph_view_t *
         return ESP_ERR_NOT_FOUND;
     }
     unsigned width = read16(record + 14), height = read16(record + 16);
-    glyph->bitmap = font->custom->data + (size_t)font->custom->count * FONT_RECORD_SIZE + read32(record + 4);
+    glyph->bitmap = font->custom->bitmaps + read32(record + 4);
     glyph->source_width = glyph->width = width;
     glyph->source_height = glyph->height = height;
     glyph->x_offset = read_s16(record + 10);

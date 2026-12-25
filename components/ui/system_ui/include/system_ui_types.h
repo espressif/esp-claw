@@ -100,7 +100,7 @@ typedef struct {
     uint32_t buffer_lines;                          /*!< LVGL draw buffer height in lines (0 uses default) */
     uint32_t tick_ms;                               /*!< LVGL tick period in milliseconds (0 uses default) */
     uint32_t task_period_ms;                        /*!< Maximum LVGL task period in milliseconds (0 uses default) */
-    const char *font_path;                          /*!< Path to UI font asset, or NULL for default */
+    const char *font_path;                          /*!< Absolute VFS path or DATA/SYSTEM-relative path to UI font asset, or NULL for default */
     uint32_t font_size;                             /*!< UI font size in pixels (0 uses default) */
     system_ui_agent_activity_cb_t get_agent_activity; /*!< Optional agent activity polling callback */
     void *agent_activity_ctx;                       /*!< User context passed to get_agent_activity */

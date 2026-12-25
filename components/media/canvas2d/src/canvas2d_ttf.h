@@ -27,8 +27,8 @@ typedef struct {
 /* True when data starts with a TrueType, OpenType or collection signature. */
 bool c2d_ttf_is_font(const uint8_t *data, size_t size);
 
-/* Take ownership of a heap buffer holding a font file; it is freed with the font, also on failure. */
-esp_err_t c2d_ttf_create(uint8_t *data, size_t size, c2d_ttf_t **ret_font);
+/* Borrow an immutable font file buffer; the caller keeps it valid until c2d_ttf_delete(). */
+esp_err_t c2d_ttf_create(const uint8_t *data, size_t size, c2d_ttf_t **ret_font);
 
 void c2d_ttf_delete(c2d_ttf_t *font);
 

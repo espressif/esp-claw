@@ -7,6 +7,7 @@
 #pragma once
 
 #include <stddef.h>
+#include <stdint.h>
 #include "canvas2d.h"
 #include "esp_err.h"
 
@@ -73,6 +74,25 @@ typedef struct {
  *       - ESP_ERR_NO_MEM        Out of memory
  */
 esp_err_t canvas2d_font_create(const char *path, canvas2d_font_handle_t *ret_font);
+
+/**
+ * @brief Create a DFN1 bitmap font or TrueType/OpenType vector font borrowing an immutable buffer
+ *
+ *        Zero-copy: the caller keeps data alive and unmodified until canvas2d_font_delete() returns.
+ *        Format rules and limits match canvas2d_font_create().
+ *
+ * @param[in]  data      Immutable font file bytes
+ * @param[in]  size      Buffer length in bytes
+ * @param[out] ret_font  Loaded font handle
+ *
+ * @return
+ *       - ESP_OK                On success
+ *       - ESP_ERR_INVALID_ARG   data or ret_font is NULL
+ *       - ESP_ERR_INVALID_SIZE  Unknown format, invalid DFN1 header, buffer size, glyph record, or fallback
+ *                               codepoint, or an unreadable vector font
+ *       - ESP_ERR_NO_MEM        Out of memory
+ */
+esp_err_t canvas2d_font_create_memory(const uint8_t *data, size_t size, canvas2d_font_handle_t *ret_font);
 
 /**
  * @brief Release a loaded font

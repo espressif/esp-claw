@@ -293,7 +293,18 @@ static esp_err_t acquire_font_data_unlocked(const char *path, lua_lvgl_font_data
         return ESP_ERR_NO_MEM;
     }
     data->refs = 1;
-    esp_err_t err = claw_utils_font_acquire(path, CLAW_FONT_SYSTEM_FIRST, &data->asset);
+    char vfs_path[LUA_MODULE_LVGL_PATH_MAX];
+    /* Prefer SYSTEM font, falling back to DATA override. */
+    esp_err_t err = claw_paths_join(CLAW_PATH_SYSTEM, path, vfs_path, sizeof(vfs_path));
+    if (err == ESP_OK) {
+        err = claw_utils_font_acquire(vfs_path, &data->asset);
+    }
+    if (err == ESP_ERR_NOT_FOUND || err == ESP_ERR_INVALID_STATE) {
+        err = claw_paths_join(CLAW_PATH_DATA, path, vfs_path, sizeof(vfs_path));
+        if (err == ESP_OK) {
+            err = claw_utils_font_acquire(vfs_path, &data->asset);
+        }
+    }
     if (err != ESP_OK) {
         free(data->path);
         free(data);
