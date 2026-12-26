@@ -282,13 +282,18 @@ static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
     data->state = s_pointer_state;
 }
 
-static void send_pointer(lv_indev_t *indev, int32_t x, int32_t y, lv_indev_state_t state)
+static void sample_pointer(lv_indev_t *indev, int32_t x, int32_t y, lv_indev_state_t state)
 {
     s_pointer_position = (lv_point_t) {
         .x = x, .y = y
     };
     s_pointer_state = state;
     lv_indev_read(indev);
+}
+
+static void send_pointer(lv_indev_t *indev, int32_t x, int32_t y, lv_indev_state_t state)
+{
+    sample_pointer(indev, x, y, state);
     advance(20);
 }
 
@@ -339,17 +344,30 @@ static void test_network_view(lv_display_t *display)
     lv_area_t address_area;
     lv_obj_get_coords(address, &address_area);
     int32_t y = (address_area.y1 + address_area.y2) / 2;
-    for (int32_t x = 416; x >= 64; x -= 32) {
-        send_pointer(indev, x, y, LV_INDEV_STATE_PRESSED);
+    // Test the same drag on a fast display and on a bandwidth-limited panel.
+    const uint32_t intervals[] = {20, 64};
+    const int32_t step = 32;
+    for (size_t i = 0; i < sizeof(intervals) / sizeof(intervals[0]); ++i) {
+        for (int32_t x = 416; x >= 64; x -= step) {
+            sample_pointer(indev, x, y, LV_INDEV_STATE_PRESSED);
+            advance(intervals[i]);
+        }
+        int32_t last = lv_obj_get_scroll_x(s_home.tileview);
+        sample_pointer(indev, 64, y, LV_INDEV_STATE_RELEASED);
+        int32_t first_step = lv_obj_get_scroll_x(s_home.tileview) - last;
+        TEST_ASSERT_INT32_WITHIN(step / 3, step, first_step);
+        for (uint32_t ms = 0; ms < 600; ms += intervals[i]) {
+            advance(intervals[i]);
+            int32_t x = lv_obj_get_scroll_x(s_home.tileview);
+            TEST_ASSERT_GREATER_OR_EQUAL_INT32(last, x);
+            TEST_ASSERT_LESS_OR_EQUAL_INT32((int32_t)s_home.width, x);
+            last = x;
+        }
+        TEST_ASSERT_EQUAL_INT32(s_home.width, last);
+        TEST_ASSERT_EQUAL_PTR(system_ui_launcher_first_tile(&s_home.launcher), lv_tileview_get_tile_active(s_home.tileview));
+        lv_tileview_set_tile(s_home.tileview, s_home.home_tile, LV_ANIM_OFF);
+        advance(50);
     }
-    send_pointer(indev, 64, y, LV_INDEV_STATE_RELEASED);
-    for (int i = 0; i < 30; ++i) {
-        advance(20);
-    }
-    TEST_ASSERT_EQUAL_PTR(system_ui_launcher_first_tile(&s_home.launcher), lv_tileview_get_tile_active(s_home.tileview));
-
-    lv_tileview_set_tile(s_home.tileview, s_home.home_tile, LV_ANIM_OFF);
-    advance(50);
     TEST_ASSERT_EQUAL_UINT(3, lv_obj_get_child_count(content));
     tap_and_check_refresh(indev, content, y);
     TEST_ASSERT_FALSE(lv_obj_has_flag(image, LV_OBJ_FLAG_HIDDEN));

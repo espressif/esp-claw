@@ -25,6 +25,11 @@
 #define SYSTEM_UI_HOME_CLOCK_CHECK_MS 1000
 #define SYSTEM_UI_THEME_NOTICE_TICKS 2
 #define SYSTEM_UI_HOME_CAPTION_INSET_PCT 12
+#define HOME_DRAG_STALE_MS 100
+#define HOME_SNAP_MIN_MS 130
+#define HOME_SNAP_MAX_MS 400
+#define HOME_SNAP_X1 LV_BEZIER_VAL_FLOAT(0.55)
+#define HOME_SNAP_X2 LV_BEZIER_VAL_FLOAT(0.72)
 
 static bool home_use_zh(const system_ui_home_t *home)
 {
@@ -171,12 +176,68 @@ static void home_visibility_event(lv_event_t *event)
     }
 }
 
-static void home_scroll_begin(lv_event_t *event)
+static void home_snap(lv_anim_t *snap, int32_t velocity, uint32_t elapsed)
 {
-    // The first snap update would otherwise repeat the last drag position for a refresh period.
-    lv_anim_t *snap = lv_event_get_param(event);
-    if (snap && snap->act_time == 0 && lv_indev_active()) {
+    int32_t delta = snap->end_value - snap->start_value;
+    if (!delta || !velocity || elapsed > HOME_DRAG_STALE_MS || (delta > 0) != (velocity > 0)) {
+        // Keep LVGL's native return curve for elastic edges and paused drags.
         snap->act_time = LV_DEF_REFR_PERIOD;
+        return;
+    }
+
+    // Start from the constant-deceleration duration (2d/v), bounded for short flicks and slow drags.
+    int32_t duration = system_ui_clamp_i32(2000 * delta / velocity, HOME_SNAP_MIN_MS, HOME_SNAP_MAX_MS);
+    // Match the initial slope vT/d. Shorten the first handle rather than overshoot the target.
+    int32_t x1 = HOME_SNAP_X1;
+    int32_t y1 = (int64_t)x1 * velocity * duration / (1000LL * delta);
+    if (y1 > LV_BEZIER_VAL_MAX) {
+        x1 = x1 * LV_BEZIER_VAL_MAX / y1;
+        y1 = LV_BEZIER_VAL_MAX;
+    }
+    lv_anim_set_duration(snap, duration);
+    lv_anim_set_bezier3_param(snap, x1, y1, HOME_SNAP_X2, LV_BEZIER_VAL_MAX);
+    lv_anim_set_path_cb(snap, lv_anim_path_custom_bezier3);
+    // A busy panel can take several nominal refresh periods between drag and release.
+    snap->act_time = elapsed;
+}
+
+static void home_scroll(lv_event_t *event)
+{
+    system_ui_home_t *home = lv_event_get_user_data(event);
+    lv_indev_t *input = lv_indev_active();
+    if (!input || lv_indev_get_type(input) != LV_INDEV_TYPE_POINTER || lv_indev_get_scroll_obj(input) != home->tileview) {
+        return;
+    }
+
+    uint32_t now = lv_tick_get();
+    uint32_t elapsed = now - home->drag_tick;
+    if (lv_indev_get_state(input) == LV_INDEV_STATE_PRESSED) {
+        if (lv_event_get_code(event) == LV_EVENT_SCROLL_BEGIN) {
+            // BEGIN and the first SCROLL belong to the same pointer sample, even across a tick.
+            home->drag_x = LV_COORD_MIN;
+            home->drag_velocity = 0;
+            return;
+        }
+        // Use content coordinates, matching LVGL's horizontal animation values.
+        int32_t x = -lv_obj_get_scroll_x(home->tileview);
+        if (home->drag_x == LV_COORD_MIN || elapsed > HOME_DRAG_STALE_MS) {
+            home->drag_velocity = 0;
+        } else if (elapsed) {
+            int32_t velocity = (x - home->drag_x) * 1000 / (int32_t)elapsed;
+            // Smooth sample jitter without carrying momentum across a reversal.
+            if ((velocity > 0) == (home->drag_velocity > 0) && home->drag_velocity) {
+                velocity = (velocity + home->drag_velocity) / 2;
+            }
+            home->drag_velocity = velocity;
+        }
+        home->drag_x = x;
+        home->drag_tick = now;
+        return;
+    }
+
+    lv_anim_t *snap = lv_event_get_param(event);
+    if (lv_event_get_code(event) == LV_EVENT_SCROLL_BEGIN && snap && snap->act_time == 0) {
+        home_snap(snap, home->drag_velocity, elapsed);
     }
 }
 
@@ -554,7 +615,8 @@ static esp_err_t create_home_screen_locked(system_ui_home_t *home)
     lv_obj_set_scrollbar_mode(home->tileview, LV_SCROLLBAR_MODE_OFF);
     // Invisible scrollbar state transitions can invalidate the entire viewport on release.
     lv_obj_remove_style(home->tileview, NULL, LV_PART_SCROLLBAR | LV_STATE_ANY);
-    ESP_RETURN_ON_FALSE(lv_obj_add_event_cb(home->tileview, home_scroll_begin, LV_EVENT_SCROLL_BEGIN, NULL),
+    ESP_RETURN_ON_FALSE(lv_obj_add_event_cb(home->tileview, home_scroll, LV_EVENT_SCROLL_BEGIN, home) &&
+                        lv_obj_add_event_cb(home->tileview, home_scroll, LV_EVENT_SCROLL, home),
                         ESP_ERR_NO_MEM, SYSTEM_UI_TAG, "register desktop snap failed");
 
     ESP_RETURN_ON_ERROR(create_home_tile_locked(home), SYSTEM_UI_TAG, "create home tile failed");
