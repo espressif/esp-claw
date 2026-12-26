@@ -170,11 +170,21 @@ static void lua_lvgl_delete_owned_objects_locked(lua_lvgl_state_t *lv)
     }
 }
 
+static void root_screen_delete_cb(lv_event_t *event)
+{
+    lua_lvgl_state_t *lv = lv_event_get_user_data(event);
+    if (lv && lv_event_get_code(event) == LV_EVENT_DELETE && lv_event_get_target_obj(event) == lv->root_screen) {
+        lv->root_screen = NULL;
+    }
+}
+
 static void lua_lvgl_release_runtime_locked(lua_lvgl_state_t *lv)
 {
     lua_State *owner = lv->runtime_owner;
 
     /* Delete widgets before releasing shared styles and fonts that they reference. */
+    /* Repoint global keyboard user maps using a live keyboard before deleting widgets. */
+    lua_lvgl_release_kb_maps_locked(lv);
     lua_lvgl_delete_owned_objects_locked(lv);
     lua_lvgl_invalidate_records_locked(lv);
     lua_lvgl_sweep_records_locked(lv);
@@ -188,6 +198,7 @@ static void lua_lvgl_release_runtime_locked(lua_lvgl_state_t *lv)
     lv->height = 0;
     lv->display = NULL;
     lv->root_screen = NULL;
+    lv->top_layer = NULL;
     lv->runtime_initialized = false;
     lv->runtime_owner = NULL;
     claw_lua_ipc_clear_signal(lv->ipc_owner, CLAW_IPC_LVGL);
@@ -326,6 +337,8 @@ static int lua_lvgl_init(lua_State *L)
         (void)display_service_close(session);
         return luaL_error(L, "lvgl root screen create failed");
     }
+    // Keep lv->root_screen valid even when auto_del removes it without a Lua record.
+    lv_obj_add_event_cb(root_screen, root_screen_delete_cb, LV_EVENT_DELETE, lv);
     if (has_bg_color) {
         lv_obj_set_style_bg_color(root_screen, bg_color, 0);
         lv_obj_set_style_bg_opa(root_screen, LV_OPA_COVER, 0);

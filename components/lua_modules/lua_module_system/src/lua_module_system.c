@@ -63,6 +63,7 @@ int luaopen_system(lua_State *L)
     system_add_tasks(L);
     system_add_power(L);
     system_add_theme(L);
+    system_add_controls(L);
     return 1;
 }
 

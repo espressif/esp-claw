@@ -202,9 +202,15 @@ typedef struct {
     lua_lvgl_font_record_t *record;
 } lua_lvgl_font_ud_t;
 
+#define LUA_LVGL_MAX_TRANSITION_PROPS 8
+#define LUA_LVGL_KB_USER_MAP_COUNT    4
+
 /* Session-managed shared lv_style_t; stays alive until objects are destroyed on deinit. */
 typedef struct lua_lvgl_style_record {
     lv_style_t style;
+    lv_style_transition_dsc_t transition;
+    lv_style_prop_t transition_props[LUA_LVGL_MAX_TRANSITION_PROPS + 1];
+    bool has_transition;
     lua_lvgl_state_t *state;
     uint32_t generation;
     bool valid;
@@ -221,6 +227,10 @@ struct lua_lvgl_state {
     display_service_session_handle_t display_session;
     lv_display_t *display;
     lv_obj_t *root_screen;
+    lv_obj_t *top_layer;
+    char **kb_map_items[LUA_LVGL_KB_USER_MAP_COUNT];
+    size_t kb_map_count[LUA_LVGL_KB_USER_MAP_COUNT];
+    lv_buttonmatrix_ctrl_t *kb_map_ctrl[LUA_LVGL_KB_USER_MAP_COUNT];
     int width;
     int height;
     uint32_t generation;
@@ -298,6 +308,12 @@ typedef struct {
     int32_t max_width;
     int32_t min_height;
     int32_t max_height;
+    int32_t translate_x;
+    int32_t translate_y;
+    int32_t transform_scale;
+    int32_t transform_rotation;
+    int32_t transform_pivot_x;
+    int32_t transform_pivot_y;
     lv_grad_dir_t bg_grad_dir;
     lv_border_side_t border_side;
     lv_text_align_t text_align;
@@ -609,10 +625,14 @@ int lua_lvgl_dropdown_roller_set_options(lua_State *L);
 int lua_lvgl_arc_set_angles(lua_State *L);
 int lua_lvgl_arc_set_bg_angles(lua_State *L);
 int lua_lvgl_arc_set_rotation(lua_State *L);
+int lua_lvgl_keyboard_set_textarea(lua_State *L);
+int lua_lvgl_keyboard_set_mode(lua_State *L);
 int lua_lvgl_textarea_add_text(lua_State *L);
 int lua_lvgl_textarea_delete_char(lua_State *L);
 int lua_lvgl_textarea_set_cursor_pos(lua_State *L);
 int lua_lvgl_textarea_set_placeholder(lua_State *L);
+int lua_lvgl_textarea_set_password_mode(lua_State *L);
+int lua_lvgl_textarea_get_password_mode(lua_State *L);
 
 /* Image & Line (lua_lvgl_image.c, lua_lvgl_line.c) */
 int lua_lvgl_image_set_pixels(lua_State *L);
@@ -630,6 +650,9 @@ void *lua_lvgl_line_create_ext(lv_point_precise_t *points, uint32_t count, lua_l
 /* Core widgets (lua_lvgl_widgets_core.c) */
 int lua_lvgl_screen_load(lua_State *L);
 int lua_lvgl_qrcode_set_data(lua_State *L);
+int lua_lvgl_keyboard_set_map(lua_State *L);
+lv_anim_path_cb_t lua_lvgl_parse_easing(const char *name, bool *ok);
+void lua_lvgl_release_kb_maps_locked(lua_lvgl_state_t *lv);
 /* Acquire the LVGL lock, validate parent, and create the widget; on_fail_ptr is freed only on error. */
 lv_obj_t *lua_lvgl_lock_create_widget(lua_State *L, lua_lvgl_obj_ud_t *parent_ud, lv_obj_t *(*create_fn)(lv_obj_t *),
                                       const char *name, lua_lvgl_common_opts_t *common, void *on_fail_ptr,

@@ -119,6 +119,49 @@ esp_err_t app_config_read_field(app_config_handle_t handle, const char *componen
                                 char *out, size_t capacity);
 
 /**
+ * @brief Look up a field marked SETTINGS_LUA_PUBLIC (and never SETTINGS_SECRET) on an available provider
+ *
+ * @param[in]  field          Field name
+ * @param[out] out_component  Optional pointer receiving the owning component schema ID
+ *
+ * @return Field descriptor if public and available on the current build, or NULL otherwise
+ */
+const settings_field_t *app_config_find_public_field(const char *field, const char **out_component);
+
+/**
+ * @brief Read the current raw value of a SETTINGS_LUA_PUBLIC field on an available provider
+ *
+ * @param[in]  handle    Configuration handle
+ * @param[in]  field     Field name
+ * @param[out] out       Destination buffer for the NUL-terminated raw value
+ * @param[in]  capacity  Size of out in bytes
+ *
+ * @return ESP_OK, ESP_ERR_NOT_FOUND when missing, unavailable, or non-public, or a storage/size error
+ */
+esp_err_t app_config_read_public_field(app_config_handle_t handle, const char *field, char *out, size_t capacity);
+
+/**
+ * @brief Iterate over every SETTINGS_LUA_PUBLIC field on available providers and its current value
+ *
+ * @param[in] handle  Configuration handle
+ * @param[in] cb      Callback invoked once per public field
+ * @param[in] arg     Borrowed user context passed to cb
+ *
+ * @return ESP_OK on success, ESP_ERR_INVALID_ARG on NULL handle/cb, or storage/allocation error
+ */
+esp_err_t app_config_foreach_public(app_config_handle_t handle,
+                                    void (*cb)(const settings_field_t *field, const char *value, void *arg),
+                                    void *arg);
+
+/**
+ * @brief Iterate over metadata descriptors of every SETTINGS_LUA_PUBLIC field on available providers
+ *
+ * @param[in] cb   Callback invoked once per public field descriptor
+ * @param[in] arg  Borrowed user context passed to cb
+ */
+void app_config_foreach_public_schema(void (*cb)(const settings_field_t *field, void *arg), void *arg);
+
+/**
  * @brief Component binding callbacks for live or two-phase transactional settings updates
  *
  *        Simple components set only `apply`. Transactional components set `prepare` and `finish`

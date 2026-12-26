@@ -7,10 +7,10 @@ Build LVGL widget interfaces through `local lvgl = require("lvgl")`.
 | Function | Purpose |
 | --- | --- |
 | `lvgl.init(opts?)`, `lvgl.deinit()` | Acquire and release the display runtime. |
-| `lvgl.status()`, `lvgl.inspect(opts?)`, `lvgl.screenshot()` | Query status, inspect the active screen, or capture its image. |
-| `lvgl.dispatch_event(opts)` | Dispatch a synthetic event (`clicked`, `pressed`, `released`). |
+| `lvgl.status()`, `lvgl.inspect(opts?)`, `lvgl.screenshot()` | Query status, inspect the active screen and `layer_top()`, or capture the screen image. |
+| `lvgl.dispatch_event(opts)` | Dispatch a synthetic event (`clicked`, `pressed`, `released`, `value_changed`, `ready`, `cancel`) with optional `value` or `text`. |
 | `lvgl.events()`, `lvgl.process_events(timeout_ms?, max_events?)`, `lvgl.run(opts?)` | Wait for and dispatch queued widget and animation callbacks. |
-| `lvgl.screen()`, `lvgl.create_screen()`, `screen:load()` | Get, create, or load a screen (`screen:load` displays it). |
+| `lvgl.screen()`, `lvgl.create_screen()`, `lvgl.layer_top()`, `screen:load(anim_opts?)` | Get, create, or load a screen (optionally animated), or get the session-owned top overlay container. |
 | `lvgl.style(props?)`, `style:set(props)`, `style:reset()`, `style:is_valid()` | Create and update reusable shared style objects. |
 | `lvgl.object(p, opts?)`, `lvgl.container(p, opts?)`, `lvgl.label(p, opts?)`, `lvgl.button(p, opts?)` | Create base, unstyled layout container, label, and button widgets. |
 | `lvgl.bar(p, opts?)`, `lvgl.slider(p, opts?)`, `lvgl.arc(p, opts?)`, `lvgl.scale(p, opts?)` | Create progress, slider, arc, and scale widgets. |
@@ -30,7 +30,7 @@ Build LVGL widget interfaces through `local lvgl = require("lvgl")`.
 | `obj:move_foreground()`, `obj:move_background()`, `obj:move_to_index(i)`, `obj:get_parent()`, `obj:get_child_count()`, `obj:get_child(i)` | Adjust z-order and traverse parent/children (1-based). |
 | `obj:animate(opts)`, `obj:stop_anim(prop?)` | Animate geometry, opacity, value, image, or scroll properties. |
 | `obj:on(event, cb)`, `obj:off(handle_or_event?)`, `obj:is_valid()`, `obj:delete()`, `obj:clean()` | Subscribe/unsubscribe events and manage widget lifecycle. |
-| `obj:set_text(s)`, `obj:get_text()`, `label:set_long_mode(m)`, `textarea:add_text(s)`, `textarea:delete_char()`, `textarea:set_cursor_pos(i)`, `textarea:set_placeholder(s)` | Read or update widget text, wrapping, and textarea cursor. |
+| `obj:set_text(s)`, `obj:get_text()`, `label:set_long_mode(m)`, `textarea:add_text(s)`, `textarea:delete_char()`, `textarea:set_cursor_pos(i)`, `textarea:set_placeholder(s)`, `textarea:set_password_mode(b)`, `textarea:get_password_mode()`, `keyboard:set_textarea(ta_or_nil)`, `keyboard:set_mode(m)`, `keyboard:set_map(mode, map, ctrl_map?)` | Read or update widget text, wrapping, textarea cursor/password mode, and keyboard target/mode/custom user map. |
 | `obj:set_value(v, anim?)`, `obj:get_value()`, `bar/slider:set_start_value(v, anim?)`, `bar/slider:get_start_value()`, `obj:set_range(min, max)` | Read and set values, start values, and ranges. |
 | `arc:set_angles(s, e)`, `arc:set_bg_angles(s, e)`, `arc:set_rotation(deg)`, `dropdown/roller:set_options(opts)`, `scale:set_ticks(tot, major, show?)`, `scale:set_text_src(t)` | Configure arc angles, selector options, and scale ticks. |
 | `image:set_pixels(src, rect?)`, `image:set_pivot(x, y)`, `image:set_rotation(deg10)`, `image:set_scale(s)`, `image:set_scale_x(s)`, `image:set_scale_y(s)`, `image:set_antialias(b)`, `image:set_inner_align(m)`, `line:set_points(pts)` | Update image pixels/transform and line geometry. |
@@ -92,6 +92,7 @@ Selectors combine an optional LVGL part with zero or more states joined by `:`:
 | Shadow & Outline | `shadow_width`, `shadow_color`, `shadow_opa`, `shadow_offset_x`, `shadow_offset_y`, `shadow_spread`, `outline_width`, `outline_color`, `outline_opa`, `outline_pad` |
 | Text | `text_color`, `text_opa`, `text_align` (`"auto"`, `"left"`, `"center"`, `"right"`), `text_line_space`, `text_letter_space`, `text_decor` (`"none"`, `"underline"`, `"strikethrough"`, or array), `font` |
 | Line, Arc & Image | `line_color`, `line_width`, `line_opa`, `line_rounded`, `line_dash_width`, `line_dash_gap`, `arc_color`, `arc_width`, `arc_opa`, `arc_rounded`, `image_opa`, `image_recolor`, `image_recolor_opa` |
+| Transform & Transition | `translate_x`, `translate_y`, `transform_scale` (256 = 1x, sets X and Y), `transform_rotation` (0.1 deg), `transform_pivot_x`, `transform_pivot_y`; `transition = { props = {...}, duration?, delay?, easing? }` (shared `lvgl.style` only, up to 8 expanded LVGL props) |
 
 Colors accept a `0xRRGGBB` integer, `"#RRGGBB"`, or (for style color properties with opacity) `"#RRGGBBAA"`. Setting `bg_color`, `border_color`, `shadow_color`, `outline_color`, `image_recolor`, or positive `border_width` without an explicit `*_opa` defaults its opacity to `255` (or the alpha byte from `"#RRGGBBAA"`), including incremental `set_style`/`style:set` updates and state selectors; pass `#RRGGBBAA` or explicit `*_opa` to preserve transparency. Sizes accept integer px, `"content"`, or `"<N>%"`.
 
@@ -126,7 +127,7 @@ Colors accept a `0xRRGGBB` integer, `"#RRGGBB"`, or (for style color properties 
 
 `obj:animate(opts)` runs a native LVGL animation:
 - Required: `prop`, `to`, `duration` (ms > 0).
-- `prop`: `"x"`, `"y"`, `"width"`, `"height"`, `"opa"`, `"bg_opa"`, `"value"`, `"image_rotation"`, `"image_scale"`, `"scroll_x"`, `"scroll_y"`.
+- `prop`: `"x"`, `"y"`, `"width"`, `"height"`, `"opa"`, `"bg_opa"`, `"value"`, `"image_rotation"`, `"image_scale"`, `"scroll_x"`, `"scroll_y"`, `"translate_x"`, `"translate_y"`, `"transform_scale"`, `"transform_rotation"`.
 - Optional: `from` (defaults to current value), `delay`, `easing` (`"linear"`, `"ease_in"`, `"ease_out"`, `"ease_in_out"`, `"overshoot"`, `"bounce"`), `repeat_count` (`>=1` or `-1` for infinite), `repeat_delay`, `reverse_duration`, `reverse_delay`, `on_complete` (function queued on completion).
 - `obj:stop_anim(prop?)` stops one animated property or all animations on `obj`.
 
@@ -171,7 +172,10 @@ Colors accept a `0xRRGGBB` integer, `"#RRGGBB"`, or (for style color properties 
 - `lvgl.status() -> { initialized, owner_job_id, width, height, snapshot_supported }`.
 - `lvgl.inspect(opts?) -> { truncated, nodes }` where each node includes `{ node_id, parent_id, x, y, width, height, hidden, disabled, checked, text_truncated, type, text, value?, target? }`. `opts = { max_nodes = 64 }`.
 - `lvgl.screenshot() -> frame` (requires `snapshot_supported`, release with `frame:release()` or `<close>`).
-- `lvgl.dispatch_event({ target, event })` dispatches `"clicked"`, `"pressed"`, or `"released"` to an inspected `target`.
+- `screen:load(anim_opts?)`: `anim_opts = { type?, duration?, delay?, auto_del? }` where `type` is `"none"`, `"over_left"`, `"over_right"`, `"over_top"`, `"over_bottom"`, `"move_left"`, `"move_right"`, `"move_top"`, `"move_bottom"`, `"fade_in"`, or `"fade_out"`; `duration` defaults to `250` ms. `auto_del = true` cannot be used on the currently active screen.
+- `lvgl.layer_top()`: returns a session-owned full-screen transparent overlay container that persists across `screen:load(...)` transitions and is cleaned up on `lvgl.deinit()`.
+- `keyboard:set_map(mode, map, ctrl_map?)`: assigns a custom map to `"user_1"`..`"user_4"` (shared across keyboards, matching LVGL 9) and resets safely on `lvgl.deinit()`.
+- `lvgl.dispatch_event({ target, event, value?, text? })` dispatches `"clicked"`, `"pressed"`, `"released"`, `"value_changed"`, `"ready"`, or `"cancel"` to an inspected `target` on the active screen or `lvgl.layer_top()`. Optional `value` updates `bar`/`slider`/`arc`/`switch`/`checkbox`/`dropdown`/`roller` and optional `text` updates `textarea` before emitting the event.
 
 ## Minimal Example
 

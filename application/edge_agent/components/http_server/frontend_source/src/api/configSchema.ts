@@ -3,6 +3,9 @@ export type AppConfig = {
   ap_behavior: string;
   ap_password: string;
   ap_ssid: string;
+  audio_input_gain: string;
+  audio_output_volume: string;
+  display_brightness: string;
   feishu_app_id: string;
   feishu_app_secret: string;
   feishu_enabled: string;
@@ -109,6 +112,13 @@ export const COMPONENT_FIELDS = {
     "search_brave_key",
     "search_tavily_key"
   ],
+  "audio": [
+    "audio_output_volume",
+    "audio_input_gain"
+  ],
+  "display": [
+    "display_brightness"
+  ],
   "wifi": [
     "wifi_ssid",
     "wifi_password",
@@ -193,6 +203,13 @@ export const GROUP_FIELDS = {
   ],
   "time": [
     "time_timezone"
+  ],
+  "audio": [
+    "audio_output_volume",
+    "audio_input_gain"
+  ],
+  "display": [
+    "display_brightness"
   ],
   "wifi": [
     "wifi_ssid",

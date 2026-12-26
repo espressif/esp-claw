@@ -28,7 +28,8 @@ typedef enum {
  * @brief Bit flags modifying settings field serialization and patching behavior
  */
 enum {
-    SETTINGS_SECRET = 1 /*!< Mask non-empty values as `"********"` when serializing without secrets */
+    SETTINGS_SECRET = 1,     /*!< Mask non-empty values as `"********"` when serializing without secrets */
+    SETTINGS_LUA_PUBLIC = 2  /*!< Allow Lua settings module to read and write this non-secret field */
 };
 
 /**

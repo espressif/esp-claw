@@ -12,6 +12,10 @@ Device information, restart and optional desktop themes through `local system = 
 | `system.cpu(options?)` | Sample CPU usage over a time window when available. |
 | `system.restart(options?)` | Schedule a restart. Each restart through `lua_exec` requires user confirmation. |
 | `system.cancel_restart()` | Cancel a pending restart. |
+| `system.backlight.info()` | Return `{supported, dimmable, brightness}` backlight state. |
+| `system.backlight.get()` | Return current target brightness (`1..100`). |
+| `system.backlight.set(percent)` | Set live backlight brightness (`1..100`); persist via `settings.set("display_brightness", percent)`. |
+| `system.haptic_click()` | Trigger a short haptic click pulse when supported; returns boolean. |
 | `system.theme.list()` | List available desktop themes as an array of `{id, name}`. |
 | `system.theme.current()` | Return the active theme ID, including any fallback. |
 | `system.theme.apply(id)` | Switch to an installed ID, save it and return `true` after verifying it is active. |
@@ -61,7 +65,7 @@ Time, sleeps and the wall clock live in the `time` module; network interfaces an
 
 ## Desktop themes
 
-With System UI enabled, `system.theme` works without opening a display session. Show each theme's `name` and pass its `id` to `apply()`, not a name or path. If `list()` returns only `clock`, other valid IDs return `unsupported` without changing the saved preference. Listing checks manifests and files; applying decodes images.
+With System UI enabled, `system.theme` works without opening a display session. While an exclusive App holds the display, theme preference updates saved through `settings.set("theme_id", id)` are applied when the Home screen resumes. `system.theme.current()` always reports the currently rendered theme. Show each theme's `name` and pass its `id` to `apply()`, not a name or path. If `list()` returns only `clock`, other valid IDs return `unsupported` without changing the saved preference. Listing checks manifests and files; applying decodes images.
 
 ```lua
 local theme = require("system").theme

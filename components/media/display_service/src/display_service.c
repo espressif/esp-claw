@@ -4,6 +4,7 @@
  * SPDX-License-Identifier: Apache-2.0
  */
 #include "display_service.h"
+#include "display_service_backlight.h"
 #include "display_service_input.h"
 
 #include <stdbool.h>
@@ -48,7 +49,8 @@ static const char *TAG = "display_service";
 #define DISPLAY_SERVICE_DRAW_BUF_LARGEST_MARGIN_BYTES 4096U
 #define DISPLAY_SERVICE_DEFAULT_TICK_MS 5
 #define DISPLAY_SERVICE_DEFAULT_TASK_PERIOD_MS 10
-#define DISPLAY_SERVICE_TASK_STACK 8192
+// TinyTTF rasterizes uncached glyphs on the LVGL stack during nested widget draws.
+#define DISPLAY_SERVICE_TASK_STACK (12U * 1024U)
 #define DISPLAY_SERVICE_TASK_PRIO 5
 #define DISPLAY_SERVICE_MAX_SESSIONS 6
 #define DISPLAY_SERVICE_MAX_CLIENTS 4
@@ -946,6 +948,7 @@ esp_err_t display_service_start(const display_service_config_t *config)
     ESP_GOTO_ON_ERROR(esp_lv_adapter_start(), fail, TAG, "start LVGL adapter failed");
     s_display.adapter_started = true;
     s_display.started = true;
+    display_service_backlight_init();
 
     ESP_LOGI(TAG, "started display service: %ux%u raw_rgb565_swap=%d", lcd_cfg->lcd_width, lcd_cfg->lcd_height, (int)s_display.raw_rgb565_swap);
     return ESP_OK;
@@ -1012,6 +1015,7 @@ void display_service_stop(void)
         vSemaphoreDelete(s_display.dummy_mutex);
         s_display.dummy_mutex = NULL;
     }
+    display_service_backlight_deinit();
     s_display.panel = NULL;
     s_display.io = NULL;
     s_display.touch = NULL;

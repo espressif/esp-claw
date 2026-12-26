@@ -116,7 +116,8 @@ typedef struct {
 bool system_ui_runtime_scene_supported(void);
 esp_err_t system_ui_runtime_list_theme_capability(bool *out_scene_supported);
 esp_err_t system_ui_runtime_snapshot_for_settings(system_ui_settings_snapshot_t *out);
-esp_err_t system_ui_runtime_apply_settings(uint32_t generation, system_ui_theme_change_handle_t theme, system_ui_language_t language);
+esp_err_t system_ui_runtime_apply_settings(uint32_t generation, system_ui_theme_change_handle_t theme,
+                                           const char *target_theme_id, system_ui_language_t language);
 
 esp_err_t system_ui_lock(void);
 void system_ui_unlock(void);

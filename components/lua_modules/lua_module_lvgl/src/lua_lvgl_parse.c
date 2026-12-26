@@ -505,6 +505,10 @@ esp_err_t lua_lvgl_parse_keyboard_mode(const char *value, lv_keyboard_mode_t *ou
         {"upper", LV_KEYBOARD_MODE_TEXT_UPPER},
         {"special", LV_KEYBOARD_MODE_SPECIAL},
         {"number", LV_KEYBOARD_MODE_NUMBER},
+        {"user_1", LV_KEYBOARD_MODE_USER_1},
+        {"user_2", LV_KEYBOARD_MODE_USER_2},
+        {"user_3", LV_KEYBOARD_MODE_USER_3},
+        {"user_4", LV_KEYBOARD_MODE_USER_4},
     };
     esp_err_t err;
     LUA_LVGL_ENUM_ASSIGN(err, s_modes, value, out_mode, true, LV_KEYBOARD_MODE_TEXT_LOWER);

@@ -159,10 +159,16 @@ esp_err_t system_ui_runtime_snapshot_for_settings(system_ui_settings_snapshot_t 
     return ESP_OK;
 }
 
-esp_err_t system_ui_runtime_apply_settings(uint32_t generation, system_ui_theme_change_handle_t theme, system_ui_language_t language)
+static char s_configured_theme_id[SYSTEM_UI_THEME_ID_CAPACITY];
+static int s_apply_calls;
+
+esp_err_t system_ui_runtime_apply_settings(uint32_t generation, system_ui_theme_change_handle_t theme,
+                                           const char *target_theme_id, system_ui_language_t language)
 {
     (void)generation;
     (void)theme;
+    strlcpy(s_configured_theme_id, target_theme_id ? target_theme_id : "", sizeof(s_configured_theme_id));
+    s_apply_calls++;
     system_ui_home_apply_language_locked(&s_home, language);
     return ESP_OK;
 }
@@ -276,13 +282,18 @@ static void read_pointer(lv_indev_t *indev, lv_indev_data_t *data)
     data->state = s_pointer_state;
 }
 
-static void send_pointer(lv_indev_t *indev, int32_t x, int32_t y, lv_indev_state_t state)
+static void sample_pointer(lv_indev_t *indev, int32_t x, int32_t y, lv_indev_state_t state)
 {
     s_pointer_position = (lv_point_t) {
         .x = x, .y = y
     };
     s_pointer_state = state;
     lv_indev_read(indev);
+}
+
+static void send_pointer(lv_indev_t *indev, int32_t x, int32_t y, lv_indev_state_t state)
+{
+    sample_pointer(indev, x, y, state);
     advance(20);
 }
 
@@ -333,17 +344,30 @@ static void test_network_view(lv_display_t *display)
     lv_area_t address_area;
     lv_obj_get_coords(address, &address_area);
     int32_t y = (address_area.y1 + address_area.y2) / 2;
-    for (int32_t x = 416; x >= 64; x -= 32) {
-        send_pointer(indev, x, y, LV_INDEV_STATE_PRESSED);
+    // Test the same drag on a fast display and on a bandwidth-limited panel.
+    const uint32_t intervals[] = {20, 64};
+    const int32_t step = 32;
+    for (size_t i = 0; i < sizeof(intervals) / sizeof(intervals[0]); ++i) {
+        for (int32_t x = 416; x >= 64; x -= step) {
+            sample_pointer(indev, x, y, LV_INDEV_STATE_PRESSED);
+            advance(intervals[i]);
+        }
+        int32_t last = lv_obj_get_scroll_x(s_home.tileview);
+        sample_pointer(indev, 64, y, LV_INDEV_STATE_RELEASED);
+        int32_t first_step = lv_obj_get_scroll_x(s_home.tileview) - last;
+        TEST_ASSERT_INT32_WITHIN(step / 3, step, first_step);
+        for (uint32_t ms = 0; ms < 600; ms += intervals[i]) {
+            advance(intervals[i]);
+            int32_t x = lv_obj_get_scroll_x(s_home.tileview);
+            TEST_ASSERT_GREATER_OR_EQUAL_INT32(last, x);
+            TEST_ASSERT_LESS_OR_EQUAL_INT32((int32_t)s_home.width, x);
+            last = x;
+        }
+        TEST_ASSERT_EQUAL_INT32(s_home.width, last);
+        TEST_ASSERT_EQUAL_PTR(system_ui_launcher_first_tile(&s_home.launcher), lv_tileview_get_tile_active(s_home.tileview));
+        lv_tileview_set_tile(s_home.tileview, s_home.home_tile, LV_ANIM_OFF);
+        advance(50);
     }
-    send_pointer(indev, 64, y, LV_INDEV_STATE_RELEASED);
-    for (int i = 0; i < 30; ++i) {
-        advance(20);
-    }
-    TEST_ASSERT_EQUAL_PTR(system_ui_launcher_first_tile(&s_home.launcher), lv_tileview_get_tile_active(s_home.tileview));
-
-    lv_tileview_set_tile(s_home.tileview, s_home.home_tile, LV_ANIM_OFF);
-    advance(50);
     TEST_ASSERT_EQUAL_UINT(3, lv_obj_get_child_count(content));
     tap_and_check_refresh(indev, content, y);
     TEST_ASSERT_FALSE(lv_obj_has_flag(image, LV_OBJ_FLAG_HIDDEN));
@@ -514,6 +538,23 @@ TEST_CASE("default theme resolution and settings validation enforce clock-only b
     TEST_ASSERT_EQUAL(ESP_OK, settings_schema_validate(&system_ui_settings_schema, &settings, &message));
     strlcpy(settings.theme_id, "Bad!", sizeof(settings.theme_id));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, settings_schema_validate(&system_ui_settings_schema, &settings, &message));
+
+    // Verify theme change skips decode during an exclusive display session and records the target for on-resume sync.
+    init_home_fixture(320, 240, true);
+    s_home_test_active = true;
+    s_display_exclusive = true;
+    s_apply_calls = 0;
+    s_configured_theme_id[0] = '\0';
+    system_ui_settings_t cfg = {.theme_id = SYSTEM_UI_THEME_ID_CLOCK, .ui_language = "zh-cn"};
+    system_ui_settings_change_handle_t change = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, system_ui_prepare_settings(&cfg, &change));
+    TEST_ASSERT_NOT_NULL(change);
+    TEST_ASSERT_EQUAL(ESP_OK, system_ui_finish_settings(change, true));
+    TEST_ASSERT_EQUAL_INT(1, s_apply_calls);
+    TEST_ASSERT_EQUAL_STRING(SYSTEM_UI_THEME_ID_CLOCK, s_configured_theme_id);
+    TEST_ASSERT_EQUAL(SYSTEM_UI_LANGUAGE_ZH_CN, s_home.language);
+    s_display_exclusive = false;
+    s_home_test_active = false;
 }
 
 TEST_CASE("lobster playback and character render bounds stay in surface", "[system_ui]")

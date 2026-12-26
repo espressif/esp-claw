@@ -27,6 +27,8 @@
 #define WIFI_CONNECT_TIMEOUT_MAX_MS     120000
 #define WIFI_POLL_MS                    100
 #define WIFI_MAC_TEXT_SIZE              18
+#define WIFI_WATCH_METATABLE            "wifi.watch"
+#define WIFI_WATCH_QUEUE_CAPACITY       8
 
 typedef enum {
     WIFI_WAIT_CONTINUE,
@@ -309,13 +311,154 @@ static int wifi_connect(lua_State *L)
     }
 }
 
+typedef struct {
+    wifi_manager_event_id_t id;
+    uint16_t reason;
+} wifi_watch_event_t;
+
+typedef struct {
+    claw_lua_guard_t guard;
+    wifi_manager_handle_t wifi;
+    claw_lua_event_queue_handle_t queue;
+} wifi_watch_t;
+
+static void wifi_watch_cb(const wifi_manager_event_t *event, void *user_ctx)
+{
+    if (!event || !user_ctx) {
+        return;
+    }
+    const wifi_watch_event_t item = {.id = event->id, .reason = event->reason};
+    (void)claw_lua_event_queue_push(user_ctx, &item);
+}
+
+static const char *wifi_event_name(wifi_manager_event_id_t id)
+{
+    switch (id) {
+    case WIFI_MANAGER_EVENT_STA_CONNECTED:    return "sta_connected";
+    case WIFI_MANAGER_EVENT_STA_DISCONNECTED: return "sta_disconnected";
+    case WIFI_MANAGER_EVENT_AP_STARTED:       return "ap_started";
+    case WIFI_MANAGER_EVENT_AP_STOPPED:       return "ap_stopped";
+    case WIFI_MANAGER_EVENT_CONFIG_APPLIED:   return "config_applied";
+    default:                                  return "unknown";
+    }
+}
+
+static void wifi_watch_close_impl(wifi_watch_t *watch)
+{
+    if (!watch->wifi) {
+        return;
+    }
+    // Remove listener before deleting the queue so callbacks never touch freed memory.
+    (void)wifi_manager_remove_listener(watch->wifi, wifi_watch_cb, watch->queue);
+    claw_lua_event_queue_delete(watch->queue);
+    watch->queue = NULL;
+    watch->wifi = NULL;
+}
+
+static void wifi_watch_guard_release(claw_lua_guard_t *guard)
+{
+    wifi_watch_close_impl((wifi_watch_t *)guard);
+}
+
+static wifi_watch_t *wifi_check_watch(lua_State *L)
+{
+    wifi_watch_t *watch = luaL_checkudata(L, 1, WIFI_WATCH_METATABLE);
+    if (!watch->wifi || !watch->queue) {
+        luaL_error(L, "wifi watcher is closed");
+    }
+    return watch;
+}
+
+static int wifi_watch_take(lua_State *L)
+{
+    wifi_watch_t *watch = wifi_check_watch(L);
+    wifi_watch_event_t item = {0};
+    if (!claw_lua_event_queue_pop(watch->queue, &item)) {
+        lua_pushboolean(L, false);
+        return 1;
+    }
+    lua_createtable(L, 0, 2);
+    wifi_set_text(L, "event", wifi_event_name(item.id));
+    if (item.id == WIFI_MANAGER_EVENT_STA_DISCONNECTED) {
+        wifi_set_integer(L, "reason", item.reason);
+    }
+    return 1;
+}
+
+static int wifi_watch_close(lua_State *L)
+{
+    wifi_watch_t *watch = luaL_checkudata(L, 1, WIFI_WATCH_METATABLE);
+    claw_lua_guard_detach(&watch->guard);
+    wifi_watch_close_impl(watch);
+    return 0;
+}
+
+static bool wifi_watch_get_source(lua_State *L, int index, claw_lua_wait_source_t *out)
+{
+    wifi_watch_t *watch = luaL_testudata(L, index, WIFI_WATCH_METATABLE);
+    if (!watch || !watch->queue) {
+        return false;
+    }
+    *out = claw_lua_event_queue_source(watch->queue);
+    return out->ops != NULL;
+}
+
+static const claw_lua_wait_adapter_t s_wifi_watch_adapter = {
+    .get_source = wifi_watch_get_source,
+};
+
+static int wifi_watch(lua_State *L)
+{
+    const lua_module_wifi_config_t *context = wifi_context(L);
+    wifi_watch_t *watch = lua_newuserdata(L, sizeof(*watch));
+    memset(watch, 0, sizeof(*watch));
+    luaL_setmetatable(L, WIFI_WATCH_METATABLE);
+    const claw_lua_event_queue_config_t cfg = {
+        .capacity = WIFI_WATCH_QUEUE_CAPACITY,
+        .item_size = sizeof(wifi_watch_event_t),
+        .overflow = CLAW_LUA_EVENT_QUEUE_DROP_OLDEST,
+        .kind = WIFI_WATCH_METATABLE,
+    };
+    esp_err_t err = claw_lua_event_queue_create(NULL, &cfg, &watch->queue);
+    if (err != ESP_OK) {
+        return claw_lua_module_error(L, "failed", esp_err_to_name(err));
+    }
+    err = wifi_manager_add_listener(context->wifi, wifi_watch_cb, watch->queue);
+    if (err != ESP_OK) {
+        claw_lua_event_queue_delete(watch->queue);
+        watch->queue = NULL;
+        return claw_lua_module_error(L, "failed", esp_err_to_name(err));
+    }
+    watch->wifi = context->wifi;
+    claw_lua_guard_attach(L, &watch->guard, WIFI_WATCH_METATABLE, wifi_watch_guard_release);
+    return 1;
+}
+
 int luaopen_wifi(lua_State *L)
 {
+    static const luaL_Reg watch_methods[] = {
+        {"take", wifi_watch_take},
+        {"close", wifi_watch_close},
+        {NULL, NULL},
+    };
     static const luaL_Reg funcs[] = {
         {"status", wifi_status},
         {"scan", wifi_scan},
+        {"watch", wifi_watch},
         {NULL, NULL},
     };
+    if (luaL_newmetatable(L, WIFI_WATCH_METATABLE)) {
+        lua_pushboolean(L, false);
+        lua_setfield(L, -2, "__metatable");
+        luaL_newlib(L, watch_methods);
+        lua_setfield(L, -2, "__index");
+        lua_pushcfunction(L, wifi_watch_close);
+        lua_setfield(L, -2, "__close");
+        lua_pushcfunction(L, wifi_watch_close);
+        lua_setfield(L, -2, "__gc");
+        claw_lua_wait_register_metatable(L, -1, &s_wifi_watch_adapter);
+    }
+    lua_pop(L, 1);
     const lua_module_wifi_config_t *context = wifi_context(L);
     luaL_newlib(L, funcs);
     if (context->connector.submit && context->connector.poll) {

@@ -1,0 +1,3 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(audio_output_volume, 8, "80", SETTINGS_UINT, SETTINGS_LUA_PUBLIC, NULL, 0, 100)
+SETTINGS_FIELD(audio_input_gain, 8, "30", SETTINGS_UINT, SETTINGS_LUA_PUBLIC, NULL, 0, 42)

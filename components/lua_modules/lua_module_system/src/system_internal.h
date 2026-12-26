@@ -31,3 +31,4 @@ void system_add_info(lua_State *L);
 void system_add_tasks(lua_State *L);
 void system_add_power(lua_State *L);
 void system_add_theme(lua_State *L);
+void system_add_controls(lua_State *L);

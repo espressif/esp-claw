@@ -20,6 +20,8 @@
 #include "mcp_server_settings.h"
 #include "skills_lab_settings.h"
 #include "time_settings.h"
+#include "display_settings.h"
+#include "audio_settings.h"
 #if CONFIG_APP_SYSTEM_UI_ENABLE
 #include "system_ui_settings.h"
 #endif
@@ -78,6 +80,16 @@
 #else
 #define AVAILABLE_skills_lab false
 #endif
+#if CONFIG_ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT
+#define AVAILABLE_display true
+#else
+#define AVAILABLE_display false
+#endif
+#if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
+#define AVAILABLE_audio true
+#else
+#define AVAILABLE_audio false
+#endif
 const app_config_provider_t app_config_providers[] = {
     {&wifi_settings_schema, "wifi", true, false, false},
     {&llm_settings_schema, "llm", true, true, false},
@@ -93,6 +105,8 @@ const app_config_provider_t app_config_providers[] = {
     {&mcp_server_settings_schema, "services", AVAILABLE_mcp_server, true, false},
     {&skills_lab_settings_schema, "services", AVAILABLE_skills_lab, true, false},
     {&time_settings_schema, "time", true, false, false},
+    {&display_settings_schema, "display", AVAILABLE_display, true, false},
+    {&audio_settings_schema, "audio", AVAILABLE_audio, true, false},
 #if CONFIG_APP_SYSTEM_UI_ENABLE
     {&system_ui_settings_schema, "system_ui", true, true, false},
 #endif

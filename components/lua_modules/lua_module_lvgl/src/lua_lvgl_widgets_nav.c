@@ -173,6 +173,205 @@ int lua_lvgl_buttonmatrix_set_map(lua_State *L)
     return 1;
 }
 
+static void free_kb_map_slot(lua_lvgl_state_t *lv, size_t slot)
+{
+    if (lv->kb_map_items[slot]) {
+        for (size_t i = 0; i < lv->kb_map_count[slot]; i++) {
+            free(lv->kb_map_items[slot][i]);
+        }
+        free(lv->kb_map_items[slot]);
+        lv->kb_map_items[slot] = NULL;
+    }
+    lv->kb_map_count[slot] = 0;
+    if (lv->kb_map_ctrl[slot]) {
+        free(lv->kb_map_ctrl[slot]);
+        lv->kb_map_ctrl[slot] = NULL;
+    }
+}
+
+#if LV_USE_KEYBOARD
+static void sync_keyboards_for_mode_locked(const lua_lvgl_state_t *lv, lv_obj_t *exclude_obj,
+                                           lv_keyboard_mode_t mode, const char *const *map,
+                                           const lv_buttonmatrix_ctrl_t *ctrl)
+{
+    for (lua_lvgl_obj_record_t *rec = lv->records; rec != NULL; rec = rec->next) {
+        if (rec->valid && rec->generation == lv->generation && rec->type == LUA_LVGL_OBJ_KEYBOARD &&
+                rec->obj != NULL && rec->obj != exclude_obj && lv_obj_is_valid(rec->obj) &&
+                lv_keyboard_get_mode(rec->obj) == mode) {
+            lv_keyboard_set_map(rec->obj, mode, map, ctrl);
+        }
+    }
+}
+#endif
+
+void lua_lvgl_release_kb_maps_locked(lua_lvgl_state_t *lv)
+{
+#if LV_USE_KEYBOARD
+    static const char *const s_empty_kb_map[] = {""};
+    static const lv_buttonmatrix_ctrl_t s_empty_kb_ctrl[] = {0};
+    bool any = false;
+    for (size_t i = 0; i < LUA_LVGL_KB_USER_MAP_COUNT; i++) {
+        if (lv->kb_map_items[i]) {
+            any = true;
+            break;
+        }
+    }
+    if (!any) {
+        return;
+    }
+
+    // LVGL stores kb_map/kb_ctrl globally; repoint them to static data before freeing.
+    bool repointed = false;
+    lv_obj_t *live_kb = NULL;
+    for (lua_lvgl_obj_record_t *rec = lv->records; rec != NULL; rec = rec->next) {
+        if (rec->valid && rec->generation == lv->generation && rec->type == LUA_LVGL_OBJ_KEYBOARD &&
+                rec->obj != NULL && lv_obj_is_valid(rec->obj)) {
+            live_kb = rec->obj;
+            break;
+        }
+    }
+    if (live_kb) {
+        for (size_t i = 0; i < LUA_LVGL_KB_USER_MAP_COUNT; i++) {
+            if (lv->kb_map_items[i]) {
+                lv_keyboard_mode_t mode = (lv_keyboard_mode_t)(LV_KEYBOARD_MODE_USER_1 + i);
+                lv_keyboard_set_map(live_kb, mode, s_empty_kb_map, s_empty_kb_ctrl);
+                sync_keyboards_for_mode_locked(lv, live_kb, mode, s_empty_kb_map, s_empty_kb_ctrl);
+            }
+        }
+        repointed = true;
+    } else {
+        lv_obj_t *tmp_scr = lv_obj_create(NULL);
+        if (tmp_scr) {
+            lv_obj_t *tmp_kb = lv_keyboard_create(tmp_scr);
+            if (tmp_kb) {
+                for (size_t i = 0; i < LUA_LVGL_KB_USER_MAP_COUNT; i++) {
+                    if (lv->kb_map_items[i]) {
+                        lv_keyboard_mode_t mode = (lv_keyboard_mode_t)(LV_KEYBOARD_MODE_USER_1 + i);
+                        lv_keyboard_set_map(tmp_kb, mode, s_empty_kb_map, s_empty_kb_ctrl);
+                    }
+                }
+                repointed = true;
+            }
+            lv_obj_delete(tmp_scr);
+        }
+    }
+
+    if (!repointed) {
+        ESP_LOGE("lua_lvgl", "failed to repoint LVGL keyboard user maps; retaining buffers");
+        return;
+    }
+    for (size_t i = 0; i < LUA_LVGL_KB_USER_MAP_COUNT; i++) {
+        free_kb_map_slot(lv, i);
+    }
+#else
+    (void)lv;
+#endif
+}
+
+int lua_lvgl_keyboard_set_map(lua_State *L)
+{
+#if LV_USE_KEYBOARD
+    lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    const char *mode_name = luaL_checkstring(L, 2);
+    lv_keyboard_mode_t mode = LV_KEYBOARD_MODE_TEXT_LOWER;
+    if (lua_lvgl_parse_keyboard_mode(mode_name, &mode) != ESP_OK ||
+            mode < LV_KEYBOARD_MODE_USER_1 || mode > LV_KEYBOARD_MODE_USER_4) {
+        return luaL_error(L, "keyboard set_map mode must be user_1..user_4");
+    }
+
+    lua_lvgl_btnm_ext_t *map_ext = NULL;
+    char err_buf[160] = {0};
+    if (!build_btnm_map_safe(L, 3, &map_ext, err_buf, sizeof(err_buf))) {
+        return luaL_error(L, "%s", err_buf);
+    }
+
+    size_t btn_count = 0;
+    for (size_t i = 0; i + 1 < map_ext->count; i++) {
+        if (strcmp(map_ext->items[i], "\n") != 0) {
+            btn_count++;
+        }
+    }
+
+    lv_buttonmatrix_ctrl_t *ctrl = calloc(btn_count > 0 ? btn_count : 1, sizeof(*ctrl));
+    if (!ctrl) {
+        btnm_ext_free(map_ext);
+        return luaL_error(L, "lvgl keyboard ctrl map allocation failed");
+    }
+    if (!lua_isnoneornil(L, 4)) {
+        if (!lua_istable(L, 4) || lua_rawlen(L, 4) != btn_count) {
+            free(ctrl);
+            btnm_ext_free(map_ext);
+            return luaL_error(L, "keyboard ctrl_map must be an array matching button count (%d)", (int)btn_count);
+        }
+        for (size_t i = 1; i <= btn_count; i++) {
+            lua_rawgeti(L, 4, (lua_Integer)i);
+            bool ok = lua_isinteger(L, -1) != 0;
+            lua_Integer v = ok ? lua_tointeger(L, -1) : 0;
+            lua_pop(L, 1);
+            if (!ok) {
+                free(ctrl);
+                btnm_ext_free(map_ext);
+                return luaL_error(L, "keyboard ctrl_map entries must be integers");
+            }
+            ctrl[i - 1] = (lv_buttonmatrix_ctrl_t)v;
+        }
+    } else {
+        for (size_t i = 0; i < btn_count; i++) {
+            ctrl[i] = (lv_buttonmatrix_ctrl_t)(LV_BUTTONMATRIX_CTRL_POPOVER | 1);
+        }
+    }
+
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_lock(L);
+    if (err != ESP_OK) {
+        free(ctrl);
+        btnm_ext_free(map_ext);
+        return lua_lvgl_error_esp(L, "lock", err);
+    }
+    lua_lvgl_obj_type_t type;
+    const char *obj_err = NULL;
+    lv_obj_t *obj = lua_lvgl_validate_ud_locked(ud, &type, &obj_err);
+    if (!obj || type != LUA_LVGL_OBJ_KEYBOARD) {
+        lua_lvgl_unlock(L);
+        free(ctrl);
+        btnm_ext_free(map_ext);
+        return luaL_error(L, "%s", obj ? "lvgl widget type mismatch" : obj_err);
+    }
+
+    size_t slot = (size_t)(mode - LV_KEYBOARD_MODE_USER_1);
+    char **old_items = lv->kb_map_items[slot];
+    size_t old_count = lv->kb_map_count[slot];
+    lv_buttonmatrix_ctrl_t *old_ctrl = lv->kb_map_ctrl[slot];
+
+    lv->kb_map_items[slot] = map_ext->items;
+    lv->kb_map_count[slot] = map_ext->count;
+    lv->kb_map_ctrl[slot] = ctrl;
+    map_ext->items = NULL;
+    map_ext->count = 0;
+    free(map_ext);
+    map_ext = NULL;
+
+    lv_keyboard_set_map(obj, mode, (const char * const *)lv->kb_map_items[slot], lv->kb_map_ctrl[slot]);
+    sync_keyboards_for_mode_locked(lv, obj, mode, (const char * const *)lv->kb_map_items[slot], lv->kb_map_ctrl[slot]);
+    lua_lvgl_unlock(L);
+
+    if (old_items) {
+        for (size_t i = 0; i < old_count; i++) {
+            free(old_items[i]);
+            old_items[i] = NULL;
+        }
+        free(old_items);
+        old_items = NULL;
+    }
+    free(old_ctrl);
+    old_ctrl = NULL;
+    lua_pushboolean(L, 1);
+    return 1;
+#else
+    return luaL_error(L, "lvgl keyboard is not enabled in firmware");
+#endif
+}
+
 int lua_lvgl_buttonmatrix_set_selected(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);

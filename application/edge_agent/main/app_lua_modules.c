@@ -20,6 +20,7 @@
 #include "lua_module_router.h"
 #include "lua_module_runtime.h"
 #include "lua_module_scheduler.h"
+#include "lua_module_settings.h"
 #include "lua_module_skill.h"
 #if CONFIG_APP_MCP_SERVER
 #include "lua_module_mcp_server.h"
@@ -46,6 +47,7 @@
 #include "lua_module_event_publisher.h"
 #endif
 #if CONFIG_APP_LUA_MODULE_SYSTEM
+#include "display_service.h"
 #include "lua_module_system.h"
 #endif
 #if CONFIG_APP_LUA_MODULE_SYSTEM && CONFIG_APP_SYSTEM_UI_ENABLE
@@ -198,6 +200,7 @@ typedef struct {
 #if CONFIG_APP_LUA_MODULE_WIFI
     lua_module_wifi_config_t wifi;
 #endif
+    lua_module_settings_config_t settings;
 } install_ctx_t;
 
 /* Stateless modules selected by this application's Kconfig */
@@ -395,6 +398,38 @@ static esp_err_t install_image_gen(claw_lua_runtime_handle_t runtime, void *ctx)
 static const claw_lua_module_desc_t s_image_gen_desc = {.id = "image_gen", .install = install_image_gen};
 #endif
 
+static esp_err_t settings_poll(void *ctx, uint32_t operation, bool *done, esp_err_t *result)
+{
+    return app_config_operation_result(ctx, operation, done, result);
+}
+
+static const settings_field_t *settings_find_public(void *ctx, const char *name)
+{
+    (void)ctx;
+    return app_config_find_public_field(name, NULL);
+}
+
+static esp_err_t settings_read_public(void *ctx, const char *name, char *out, size_t capacity)
+{
+    return app_config_read_public_field(ctx, name, out, capacity);
+}
+
+static esp_err_t settings_foreach_public(void *ctx, void (*cb)(const settings_field_t *field, const char *value, void *arg), void *arg)
+{
+    return app_config_foreach_public(ctx, cb, arg);
+}
+
+static void settings_foreach_schema(void *ctx, void (*cb)(const settings_field_t *field, void *arg), void *arg)
+{
+    (void)ctx;
+    app_config_foreach_public_schema(cb, arg);
+}
+
+static esp_err_t settings_submit_patch(void *ctx, cJSON *patch, uint32_t *operation)
+{
+    return app_config_submit(ctx, patch, operation, NULL);
+}
+
 #if CONFIG_APP_LUA_MODULE_WIFI
 #define APP_WIFI_SSID_FIELD     "wifi_ssid"
 #define APP_WIFI_PASSWORD_FIELD "wifi_password"
@@ -416,10 +451,22 @@ static esp_err_t wifi_submit(void *ctx, const char *ssid, const char *password, 
 }
 #endif
 
-#if CONFIG_APP_LUA_MODULE_WIFI || (CONFIG_APP_LUA_MODULE_SYSTEM && CONFIG_APP_SYSTEM_UI_ENABLE)
-static esp_err_t settings_poll(void *ctx, uint32_t operation, bool *done, esp_err_t *result)
+#if CONFIG_APP_LUA_MODULE_SYSTEM
+static esp_err_t backlight_get_info(lua_system_backlight_info_t *out)
 {
-    return app_config_operation_result(ctx, operation, done, result);
+    if (!out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    display_service_backlight_info_t info = {0};
+    esp_err_t err = display_service_get_backlight(&info);
+    if (err == ESP_OK) {
+        *out = (lua_system_backlight_info_t) {
+            .supported = info.supported,
+            .dimmable = info.dimmable,
+            .brightness = info.brightness,
+        };
+    }
+    return err;
 }
 #endif
 
@@ -475,6 +522,7 @@ static esp_err_t add_modules(claw_lua_module_registry_handle_t registry, const a
         {&lua_module_audio_desc, config->audio},
 #endif
         {&lua_module_app_desc, config->apps},
+        {&lua_module_settings_desc, &install->settings},
         {&lua_module_scheduler_desc, config->scheduler},
         {&lua_module_agent_desc, config->agent},
         {&lua_module_router_desc, config->router},
@@ -522,6 +570,10 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
 #if CONFIG_APP_LUA_MODULE_SYSTEM
         .system = {
             .restart = config->restart,
+            .backlight = {
+                .get_info = backlight_get_info,
+                .set_live = display_service_set_brightness,
+            },
 #if CONFIG_APP_SYSTEM_UI_ENABLE
             .theme = {
                 .list = system_ui_list_themes,
@@ -530,6 +582,7 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
                 .poll = settings_poll,
                 .ctx = config->settings,
             },
+            .haptic_click = app_ui_haptic_click,
 #endif
         },
 #endif
@@ -538,6 +591,15 @@ esp_err_t app_lua_modules_install(const app_lua_modules_config_t *config, app_lu
             .time_sync = config->time_sync,
         },
 #endif
+        .settings = {
+            .find_public = settings_find_public,
+            .read_public = settings_read_public,
+            .foreach_public = settings_foreach_public,
+            .foreach_schema = settings_foreach_schema,
+            .submit = settings_submit_patch,
+            .poll = settings_poll,
+            .ctx = config->settings,
+        },
 #if CONFIG_APP_LUA_MODULE_STORAGE
         .storage = {
             .restart = config->restart,

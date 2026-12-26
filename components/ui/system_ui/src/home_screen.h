@@ -45,6 +45,10 @@ typedef struct {
     lv_obj_t *wallpaper;
     lv_image_dsc_t wallpaper_dsc;
     lv_obj_t *tileview;
+    // Horizontal drag samples belong to this tileview and run under the LVGL lock.
+    uint32_t drag_tick;
+    int32_t drag_x;
+    int32_t drag_velocity;
     lv_obj_t *home_tile;
     lv_obj_t *content_host;
     lv_obj_t *status_label;

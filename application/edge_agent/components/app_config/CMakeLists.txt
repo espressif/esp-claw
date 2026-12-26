@@ -10,6 +10,8 @@ idf_component_register(
         lua_module_time
     PRIV_REQUIRES
         agent_host
+        audio_hub
+        display_service
         lua_module_im
         lua_module_web_search
         lua_module_image_gen

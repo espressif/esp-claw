@@ -38,4 +38,7 @@ expect("timeout", "no-ip", "password")
 expect("busy", "busy", "password")
 expect("timeout", "pending", nil, { timeout_ms = 1000 })
 expect("auth_failed", "auth-fail", "secret123")
+
+local w <close> = assert(wifi.watch())
+assert(w:take() == false)
 return true

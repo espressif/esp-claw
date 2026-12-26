@@ -499,6 +499,43 @@ void display_service_set_default_screen_locked(lv_obj_t *screen);
  */
 lv_obj_t *display_service_default_screen(void);
 
+/**
+ * @brief Display backlight capability and brightness snapshot
+ */
+typedef struct {
+    bool supported;     /*!< True when hardware backlight control is available */
+    bool dimmable;      /*!< True when 1..100 brightness levels are supported */
+    uint8_t brightness; /*!< Current/target brightness in 1..100 */
+} display_service_backlight_info_t;
+
+/**
+ * @brief Query display backlight capability and current target brightness
+ *
+ * @param[out] out  Backlight status snapshot
+ *
+ * @return
+ *       - ESP_OK               On success
+ *       - ESP_ERR_INVALID_ARG  out is NULL
+ *       - ESP_ERR_TIMEOUT      Timed out acquiring backlight lock
+ */
+esp_err_t display_service_get_backlight(display_service_backlight_info_t *out);
+
+/**
+ * @brief Set display backlight brightness percentage
+ *
+ *        If called before display_service_start(), caches the value and applies it once started.
+ *
+ * @param[in] percent  Brightness percentage in [1, 100]
+ *
+ * @return
+ *       - ESP_OK                 Applied or cached until start
+ *       - ESP_ERR_INVALID_ARG    percent is outside [1, 100]
+ *       - ESP_ERR_NOT_SUPPORTED  Board has no controllable backlight device
+ *       - ESP_ERR_TIMEOUT        Timed out acquiring backlight lock
+ *       - Others                 Error from LEDC driver
+ */
+esp_err_t display_service_set_brightness(uint8_t percent);
+
 #ifdef __cplusplus
 }
 #endif

@@ -2,6 +2,10 @@
 dependencies:
   settings:
     path: ../../../../components/foundation/settings
+  audio_hub:
+    path: ../../../../components/media/audio_hub
+  display_service:
+    path: ../../../../components/media/display_service
   wifi_manager:
     path: ../../../../components/network/wifi_manager
   agent_host:

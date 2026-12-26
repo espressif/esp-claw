@@ -645,3 +645,27 @@ lv_obj_t *display_service_default_screen(void)
 {
     return s_display.default_screen;
 }
+
+static uint8_t s_headless_brightness = 80;
+
+esp_err_t display_service_get_backlight(display_service_backlight_info_t *out)
+{
+    if (!out) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    *out = (display_service_backlight_info_t) {
+        .supported = true,
+        .dimmable = true,
+        .brightness = s_headless_brightness,
+    };
+    return ESP_OK;
+}
+
+esp_err_t display_service_set_brightness(uint8_t percent)
+{
+    if (percent < 1 || percent > 100) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    s_headless_brightness = percent;
+    return ESP_OK;
+}

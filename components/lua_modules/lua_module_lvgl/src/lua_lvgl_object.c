@@ -237,6 +237,9 @@ static void record_mark_invalid_locked(lua_lvgl_obj_record_t *record)
         if (record->obj == record->state->root_screen) {
             record->state->root_screen = NULL;
         }
+        if (record->obj == record->state->top_layer) {
+            record->state->top_layer = NULL;
+        }
         obj_hash_remove_locked(record->state, record->obj, record);
     }
     record->obj = NULL;

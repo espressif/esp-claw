@@ -5,6 +5,7 @@ idf_component_register(
         "src/system_power.c"
         "src/system_tasks.c"
         "src/system_theme.c"
+        "src/system_controls.c"
     INCLUDE_DIRS
         "src"
     REQUIRES
