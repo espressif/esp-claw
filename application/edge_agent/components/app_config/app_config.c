@@ -18,7 +18,7 @@
 #include "llm_settings.h"
 #endif
 
-#define CONFIG_PROVIDER_LIMIT 16
+#define CONFIG_PROVIDER_LIMIT 24
 #define CONFIG_TASK_STACK 6144
 #define CONFIG_JOB_DELAY_MS 150
 #define CONFIG_DELETE_POLL_MS 10
@@ -163,6 +163,111 @@ esp_err_t app_config_read_field(app_config_handle_t handle, const char *componen
     free(value);
     value = NULL;
     return err;
+}
+
+static bool field_is_lua_public(const settings_field_t *desc)
+{
+    return desc && (desc->flags & SETTINGS_LUA_PUBLIC) != 0 && (desc->flags & SETTINGS_SECRET) == 0;
+}
+
+const settings_field_t *app_config_find_public_field(const char *field, const char **out_component)
+{
+    if (!field || !field[0]) {
+        return NULL;
+    }
+    for (size_t i = 0; i < app_config_provider_count; ++i) {
+        if (!app_config_providers[i].available) {
+            continue;
+        }
+        const settings_schema_t *schema = app_config_providers[i].schema;
+        const settings_field_t *desc = settings_schema_find(schema, field);
+        if (field_is_lua_public(desc)) {
+            if (out_component) {
+                *out_component = schema->id;
+            }
+            return desc;
+        }
+    }
+    return NULL;
+}
+
+esp_err_t app_config_read_public_field(app_config_handle_t handle, const char *field, char *out, size_t capacity)
+{
+    const char *component = NULL;
+    if (!handle || !field || !out || !capacity) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    if (!app_config_find_public_field(field, &component)) {
+        return ESP_ERR_NOT_FOUND;
+    }
+    return app_config_read_field(handle, component, field, out, capacity);
+}
+
+esp_err_t app_config_foreach_public(app_config_handle_t handle,
+                                    void (*cb)(const settings_field_t *field, const char *value, void *arg),
+                                    void *arg)
+{
+    if (!handle || !cb) {
+        return ESP_ERR_INVALID_ARG;
+    }
+    for (size_t i = 0; i < app_config_provider_count; ++i) {
+        if (!app_config_providers[i].available) {
+            continue;
+        }
+        const settings_schema_t *schema = app_config_providers[i].schema;
+        bool has_public = false;
+        for (size_t j = 0; j < schema->field_count; ++j) {
+            if (field_is_lua_public(&schema->fields[j])) {
+                has_public = true;
+                break;
+            }
+        }
+        if (!has_public) {
+            continue;
+        }
+        void *value = calloc(1, schema->size);
+        if (!value) {
+            return ESP_ERR_NO_MEM;
+        }
+        uint32_t revision = 0;
+        lock(handle);
+        esp_err_t err = load_value(handle, (int)i, value, &revision);
+        unlock(handle);
+        if (err == ESP_OK) {
+            for (size_t j = 0; j < schema->field_count; ++j) {
+                const settings_field_t *desc = &schema->fields[j];
+                if (field_is_lua_public(desc)) {
+                    cb(desc, (const char *)value + desc->offset, arg);
+                }
+            }
+        }
+        memset(value, 0, schema->size);
+        free(value);
+        value = NULL;
+        if (err != ESP_OK) {
+            return err;
+        }
+    }
+    return ESP_OK;
+}
+
+void app_config_foreach_public_schema(void (*cb)(const settings_field_t *field, void *arg), void *arg)
+{
+    if (!cb) {
+        return;
+    }
+    for (size_t i = 0; i < app_config_provider_count; ++i) {
+        if (!app_config_providers[i].available) {
+            continue;
+        }
+        const settings_schema_t *schema = app_config_providers[i].schema;
+        for (size_t j = 0; j < schema->field_count; ++j) {
+            const settings_field_t *desc = &schema->fields[j];
+            if (field_is_lua_public(desc)) {
+                cb(desc, arg);
+            }
+        }
+    }
 }
 
 static bool ops_registered(const app_config_ops_t *ops)

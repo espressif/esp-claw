@@ -17,6 +17,7 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "llm_settings.h"
+#include "sdkconfig.h"
 #include "telegram_settings.h"
 #include "test_mocks.h"
 #include "unity.h"
@@ -508,4 +509,130 @@ TEST_CASE("claw_service_ref prevents replacement or free while a borrower is act
     TEST_ASSERT_EQUAL_PTR(&second, claw_service_ref_acquire(reference));
     claw_service_ref_release(reference);
     TEST_ASSERT_EQUAL(ESP_OK, claw_service_ref_delete(reference));
+}
+
+typedef struct {
+    unsigned count;
+    bool saw_display_brightness;
+    bool saw_audio_output_volume;
+    bool saw_time_timezone;
+    bool saw_disallowed;
+} public_iter_ctx_t;
+
+typedef struct {
+    unsigned count;
+    bool saw_display_brightness;
+    bool saw_audio_output_volume;
+    bool saw_time_timezone;
+    bool time_timezone_ok;
+    bool saw_disallowed;
+} public_schema_ctx_t;
+
+static void record_public_field(const settings_field_t *field, const char *value, void *arg)
+{
+    public_iter_ctx_t *ctx = arg;
+    (void)value;
+    ++ctx->count;
+    if ((field->flags & SETTINGS_LUA_PUBLIC) == 0 || (field->flags & SETTINGS_SECRET) != 0) {
+        ctx->saw_disallowed = true;
+    }
+    if (strcmp(field->name, "display_brightness") == 0) {
+        ctx->saw_display_brightness = true;
+    } else if (strcmp(field->name, "audio_output_volume") == 0) {
+        ctx->saw_audio_output_volume = true;
+    } else if (strcmp(field->name, "time_timezone") == 0) {
+        ctx->saw_time_timezone = true;
+    }
+}
+
+static void record_public_schema(const settings_field_t *field, void *arg)
+{
+    public_schema_ctx_t *ctx = arg;
+    ++ctx->count;
+    if ((field->flags & SETTINGS_LUA_PUBLIC) == 0 || (field->flags & SETTINGS_SECRET) != 0) {
+        ctx->saw_disallowed = true;
+    }
+    if (strcmp(field->name, "display_brightness") == 0) {
+        ctx->saw_display_brightness = true;
+    } else if (strcmp(field->name, "audio_output_volume") == 0) {
+        ctx->saw_audio_output_volume = true;
+    } else if (strcmp(field->name, "time_timezone") == 0) {
+        ctx->saw_time_timezone = true;
+        ctx->time_timezone_ok = (field->type == SETTINGS_TEXT && field->fallback && strcmp(field->fallback, "CST-8") == 0);
+    }
+}
+
+TEST_CASE("app_config exposes only SETTINGS_LUA_PUBLIC non-secret fields", "[app_config]")
+{
+    app_config_handle_t handle = create_config(true);
+    wait_tasks_drained();
+
+    const char *component = NULL;
+    char buf[64];
+
+    // Secrets and internal fields must never be exposed through public helpers.
+    TEST_ASSERT_NULL(app_config_find_public_field("llm_api_key", &component));
+    TEST_ASSERT_NULL(app_config_find_public_field("wifi_password", &component));
+    TEST_ASSERT_NULL(app_config_find_public_field("llm_model", &component));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, app_config_read_public_field(handle, "llm_api_key", buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, app_config_read_public_field(handle, "wifi_password", buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, app_config_read_public_field(handle, "llm_model", buf, sizeof(buf)));
+
+    TEST_ASSERT_NOT_NULL(app_config_find_public_field("time_timezone", &component));
+    TEST_ASSERT_EQUAL_STRING("time", component);
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_read_public_field(handle, "time_timezone", buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("CST-8", buf);
+
+#if CONFIG_ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT
+    TEST_ASSERT_NOT_NULL(app_config_find_public_field("display_brightness", &component));
+    TEST_ASSERT_EQUAL_STRING("display", component);
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_read_public_field(handle, "display_brightness", buf, sizeof(buf)));
+    TEST_ASSERT_EQUAL_STRING("80", buf);
+#else
+    TEST_ASSERT_NULL(app_config_find_public_field("display_brightness", &component));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, app_config_read_public_field(handle, "display_brightness", buf, sizeof(buf)));
+#endif
+
+#if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
+    TEST_ASSERT_NOT_NULL(app_config_find_public_field("audio_output_volume", &component));
+    TEST_ASSERT_EQUAL_STRING("audio", component);
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_read_public_field(handle, "audio_output_volume", buf, sizeof(buf)));
+#else
+    TEST_ASSERT_NULL(app_config_find_public_field("audio_output_volume", &component));
+    TEST_ASSERT_EQUAL(ESP_ERR_NOT_FOUND, app_config_read_public_field(handle, "audio_output_volume", buf, sizeof(buf)));
+#endif
+
+    public_iter_ctx_t iter = {0};
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_foreach_public(handle, record_public_field, &iter));
+    TEST_ASSERT_FALSE(iter.saw_disallowed);
+    TEST_ASSERT_TRUE(iter.saw_time_timezone);
+#if CONFIG_ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT
+    TEST_ASSERT_TRUE(iter.saw_display_brightness);
+#else
+    TEST_ASSERT_FALSE(iter.saw_display_brightness);
+#endif
+#if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
+    TEST_ASSERT_TRUE(iter.saw_audio_output_volume);
+#else
+    TEST_ASSERT_FALSE(iter.saw_audio_output_volume);
+#endif
+
+    public_schema_ctx_t schema_iter = {0};
+    app_config_foreach_public_schema(record_public_schema, &schema_iter);
+    TEST_ASSERT_FALSE(schema_iter.saw_disallowed);
+    TEST_ASSERT_TRUE(schema_iter.saw_time_timezone);
+    TEST_ASSERT_TRUE(schema_iter.time_timezone_ok);
+    TEST_ASSERT_EQUAL_UINT(iter.count, schema_iter.count);
+#if CONFIG_ESP_BOARD_DEV_DISPLAY_LCD_SUPPORT
+    TEST_ASSERT_TRUE(schema_iter.saw_display_brightness);
+#else
+    TEST_ASSERT_FALSE(schema_iter.saw_display_brightness);
+#endif
+#if CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT
+    TEST_ASSERT_TRUE(schema_iter.saw_audio_output_volume);
+#else
+    TEST_ASSERT_FALSE(schema_iter.saw_audio_output_volume);
+#endif
+
+    TEST_ASSERT_EQUAL(ESP_OK, app_config_delete(handle, 1000));
 }

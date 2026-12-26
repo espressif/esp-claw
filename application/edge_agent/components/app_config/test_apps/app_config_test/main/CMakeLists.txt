@@ -18,6 +18,8 @@ idf_component_register(
          "${REPO_ROOT}/components/lua_modules/lua_module_time/src/service/time_sync_settings.c"
          "${REPO_ROOT}/components/lua_modules/lua_module_web_search/src/web_search_settings.c"
          "${REPO_ROOT}/components/lua_modules/lua_module_image_gen/src/image_gen_settings.c"
+         "${REPO_ROOT}/components/media/audio_hub/src/audio_settings.c"
+         "${REPO_ROOT}/components/media/display_service/src/display_settings.c"
          "${REPO_ROOT}/components/network/wifi_manager/wifi_settings.c"
          "${REPO_ROOT}/components/runtime/agent_host/src/llm_settings.c"
     PRIV_INCLUDE_DIRS "../../../include"
@@ -30,6 +32,8 @@ idf_component_register(
                       "${REPO_ROOT}/components/lua_modules/lua_module_time/src/service"
                       "${REPO_ROOT}/components/lua_modules/lua_module_web_search/src"
                       "${REPO_ROOT}/components/lua_modules/lua_module_image_gen/src"
+                      "${REPO_ROOT}/components/media/audio_hub/include"
+                      "${REPO_ROOT}/components/media/display_service/include"
                       "${REPO_ROOT}/components/network/wifi_manager/include"
                       "${REPO_ROOT}/components/runtime/agent_host/include"
     PRIV_REQUIRES claw_lua_runtime claw_test_runner claw_utils cjson nvs_flash settings unity
