@@ -79,6 +79,15 @@ esp_err_t app_ui_theme_submit(void *ctx, const char *id, uint32_t *operation)
     return err;
 }
 
+bool app_ui_haptic_click(void)
+{
+    if (!system_ui_is_started()) {
+        return false;
+    }
+    system_ui_click_feedback();
+    return true;
+}
+
 static esp_err_t request_theme(const char *id, void *ctx)
 {
     uint32_t operation;

@@ -82,6 +82,8 @@ dependencies:
     path: ../../../components/lua_modules/lua_module_image_gen
   lua_module_system:
     path: ../../../components/lua_modules/lua_module_system
+  lua_module_settings:
+    path: ../../../components/lua_modules/lua_module_settings
   lua_module_time:
     path: ../../../components/lua_modules/lua_module_time
   lua_module_scheduler:
