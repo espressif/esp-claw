@@ -403,7 +403,6 @@ end
 function View:render_authorize_detail(parent, entry, x, y, w, h, ext_btn)
     local M, t, st = self.M, self.model.t, self.st
     local d = self.model.describe(entry)
-    self.detail_host = { parent = parent, x = x, y = y, w = w, h = h, ext_btn = ext_btn, auth = true }
     local scroll_h = max(1, ext_btn and h or h - M.button_h - M.gap)
     local scroll = container(parent, {
         x = x, y = y, w = max(1, w), h = scroll_h,
@@ -444,7 +443,6 @@ function View:render_account_detail(parent, entry, x, y, w, h, ext_btn)
     end
     local M, st = self.M, self.st
     local d = self.model.describe(entry)
-    self.detail_host = { parent = parent, x = x, y = y, w = w, h = h, ext_btn = ext_btn, auth = false }
     local scroll = container(parent, {
         x = x, y = y, w = max(1, w), h = max(1, ext_btn and h or h - M.button_h - M.gap),
         scroll = { dir = "ver", scrollbar = "auto" }, flex = { flow = "column", cross = "center" },
@@ -473,6 +471,8 @@ function View:render_account_detail(parent, entry, x, y, w, h, ext_btn)
 end
 
 function View:render_detail(parent, x, y, w, h, ext_btn)
+    -- Keep the wide pane geometry even when the catalog has not arrived yet.
+    self.detail_host = { parent = parent, x = x, y = y, w = w, h = h, ext_btn = ext_btn }
     local entry = self:shown_entry()
     if not entry then return end
     if entry.state == "account" then
@@ -480,7 +480,6 @@ function View:render_detail(parent, x, y, w, h, ext_btn)
     end
     local M, t, st = self.M, self.model.t, self.st
     local d = self.model.describe(entry)
-    self.detail_host = { parent = parent, x = x, y = y, w = w, h = h, ext_btn = ext_btn }
     local scroll = container(parent, {
         x = x, y = y, w = max(1, w), h = max(1, ext_btn and h or h - M.button_h - M.gap),
         scroll = { dir = "ver", scrollbar = "auto" }, flex = { flow = "column" }, style = { pad = M.pad, pad_row = M.gap }
@@ -511,9 +510,13 @@ function View:render_detail(parent, x, y, w, h, ext_btn)
 end
 
 function View:sync_detail()
-    if not self.detail then return end
+    local host = self.detail_host
     local entry = self:shown_entry()
-    if not entry or entry.key ~= self.detail.entry.key then return end
+    if not entry then return end
+    if not self.detail then
+        return self:render_detail(host.parent, host.x, host.y, host.w, host.h, host.ext_btn)
+    end
+    if entry.key ~= self.detail.entry.key then return end
     -- Idle account ↔ authorize panel needs a full detail rebuild.
     local had_code = self.detail.user_code and self.detail.user_code ~= ""
     local has_code = entry.user_code and entry.user_code ~= ""
@@ -536,11 +539,10 @@ function View:sync_detail()
     end
     set_status(self.detail, d)
     set_bar(self.detail.bar, d.progress, true)
-    local host = self.detail_host
-    if host and not host.ext_btn and self.detail_action_host then
+    if not host.ext_btn and self.detail_action_host then
         self.detail_action_host:clean()
         self:detail_action(self.detail_action_host, entry, self.M.pad, 0, host.w - self.M.pad * 2)
-    elseif host and host.ext_btn and self.round_action_host then
+    elseif host.ext_btn and self.round_action_host then
         self.round_action_host:clean()
         local M = self.M
         local size, gap, width = M.button_h, M.gap, self.width
@@ -575,14 +577,6 @@ function View:sync_chrome()
     end
 end
 
-function View:header_actions(parent, right, y)
-    local M, actions = self.M, self.actions
-    local size = M.button_h
-    self:icon_button(parent, S.REFRESH, right - size, y, size, actions.refresh)
-    self:button(parent, self.model.language_button, right - size * 2 - M.gap, y, size, actions.language)
-    return size * 2 + M.gap
-end
-
 function View:fade_in(obj)
     if not obj then return end
     obj:set_style({ opa = 0 })
@@ -596,8 +590,8 @@ function View:render_compact(scroll_y)
     local action_y = floor((M.header_h - M.button_h) / 2)
     local hx, hw = self:fit(0, self.width, action_y, M.button_h)
     self:icon_button(self.screen, S.LEFT, hx + M.pad, action_y, back_w, actions.back)
-    local right_w = self:header_actions(self.screen, hx + hw - M.pad, action_y)
-    local title_x, title_w = hx + M.pad + back_w + M.gap, hw - back_w - right_w - M.pad * 2 - M.gap * 2
+    self:icon_button(self.screen, S.REFRESH, hx + hw - M.pad - M.button_h, action_y, M.button_h, actions.refresh)
+    local title_x, title_w = hx + M.pad + back_w + M.gap, hw - back_w - M.button_h - M.pad * 2 - M.gap * 2
     if not M.tiny and title_w >= 20 then
         self.title_label = self:label(self.screen, one_line(model.title), title_x, floor((M.header_h - M.title_h) / 2), title_w, M.title_h, "text", true)
         self.title_text = one_line(model.title)
@@ -644,7 +638,7 @@ function View:render_round(scroll_y)
             self:box(pill, dots_x + (index - 1) * ROUND_DOT_STEP, M.tab_h - ROUND_DOT - 3, ROUND_DOT, ROUND_DOT, index == active and st.bar_fg or st.line)
         end
     end
-    local cluster_w = entry and size + gap + floor(width * ROUND_ACTION_RATIO) or size * 3 + gap * 2
+    local cluster_w = size + gap + (entry and floor(width * ROUND_ACTION_RATIO) or size)
     local cluster_y = self.frame:bottom_for(cluster_w, size) or (self.height - size - M.pad)
     local cx = floor((width - cluster_w) / 2)
     self:icon_button(self.screen, S.LEFT, cx, cluster_y, size, actions.back)
@@ -652,8 +646,7 @@ function View:render_round(scroll_y)
         self.round_action_host = container(self.screen, { x = cx + size + gap, y = cluster_y, w = cluster_w - size - gap, h = size })
         self:detail_action(self.round_action_host, entry, 0, 0, cluster_w - size - gap, size)
     else
-        self:button(self.screen, model.language_button, cx + size + gap, cluster_y, size, actions.language)
-        self:icon_button(self.screen, S.REFRESH, cx + (size + gap) * 2, cluster_y, size, actions.refresh)
+        self:icon_button(self.screen, S.REFRESH, cx + size + gap, cluster_y, size, actions.refresh)
     end
     local g2, status_h = floor(gap / 2), M.text_h + PROGRESS_H * 2
     local status_y = cluster_y - g2 - status_h
@@ -676,8 +669,8 @@ function View:render_wide(scroll_y)
     local brand_x = hx + M.pad + M.button_h + M.gap
     self:label(header, model.t("app_store"), brand_x, floor((M.header_h - M.text_h) / 2), M.sidebar_w - brand_x - M.gap, M.text_h, "text")
     self:box(header, M.sidebar_w - 1, 0, 1, M.header_h, st.line)
-    local right_w = self:header_actions(header, hx + hw - M.pad, action_y)
-    local title_w = hx + hw - M.sidebar_w - M.pad * 3 - right_w
+    self:icon_button(header, S.REFRESH, hx + hw - M.pad - M.button_h, action_y, M.button_h, actions.refresh)
+    local title_w = hx + hw - M.sidebar_w - M.pad * 3 - M.button_h
     self.title_label = self:label(header, one_line(model.title), M.sidebar_w + M.pad, floor((M.header_h - M.title_h) / 2), title_w, M.title_h, "text", true)
     self.title_text = one_line(model.title)
     self:box(self.screen, 0, M.header_h - 1, self.width, 1, st.line)
@@ -698,7 +691,7 @@ function View:render_wide(scroll_y)
     self:fade_in(self.body)
 end
 
--- Full shell rebuild; only for route/layout/language changes.
+-- Full shell rebuild; only for route/layout changes.
 function View:remount(model, actions)
     local scroll_y
     if self.list and self.mounted and self.route_gen == model.route_gen and self.tab == model.tab and self.page == model.page then
@@ -757,7 +750,7 @@ function View:sync(model, hint)
             set_status(row, self.model.describe(row.entry))
         end
     end
-    if hint.detail and self.detail then self:sync_detail() end
+    if hint.detail and self.detail_host then self:sync_detail() end
     self:update_icons()
 end
 

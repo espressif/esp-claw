@@ -45,7 +45,7 @@ local STRINGS = {
         err_unauthorized = "Sign in again", err_denied = "Sign-in declined", err_expired = "The code expired. Try again.",
         err_quota = "Too many unpublished versions on your account", err_id_taken = "Another author already uses this id"
     },
-    zh = {
+    ["zh-cn"] = {
         app_store = "应用商店", apps = "应用", skills = "技能", installed = "已安装",
         loading = "加载中…", empty = "暂无内容", empty_installed = "尚未从商店安装任何内容",
         load_more = "加载更多", ready = "就绪",
