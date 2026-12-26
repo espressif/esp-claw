@@ -11,7 +11,6 @@ local KINDS = { "app", "skill" }
 local TAB_ORDER = { "app", "skill", "installed", "me" }
 local TAB_TEXT = { app = "apps", skill = "skills", installed = "installed", me = "me" }
 local ACCOUNT_KEY = Presenter.account_key()
-local CATALOG_LANG = { zh = "zh-cn" }
 
 local function key_of(kind, id)
     return kind .. ":" .. id
@@ -25,7 +24,7 @@ function Session.new(opts)
     local self = setmetatable({
         pkg = opts.pkg,
         text = opts.text,
-        language = opts.language or "en",
+        catalog_lang = opts.catalog_lang,
         t = opts.t,
         S = opts.S,
         route = { tab = "app", page = "list", selected = nil },
@@ -50,12 +49,8 @@ function Session.new(opts)
     return self
 end
 
-function Session:set_language(language, t)
-    self.language, self.t = language, t
-end
-
 function Session:query(kind, page)
-    return { kind = kind, page = page, lang = CATALOG_LANG[self.language] }
+    return { kind = kind, page = page, lang = self.catalog_lang }
 end
 
 function Session:error_text(err)
@@ -229,7 +224,6 @@ function Session:view_model()
         footer = footer,
         empty = empty,
         selected = selected,
-        language_button = self.language == "zh" and "EN" or "中",
         title = title,
         notice = self.notice ~= "" and self.notice or self.t("ready"),
         progress = self:chrome_progress(),
@@ -450,21 +444,6 @@ function Session:cancel(entry)
     local job = self.active[entry.key]
     if job then self.pkg.cancel(job.id) end
     return { rows = true, detail = true, chrome = true }
-end
-
-function Session:switch_language()
-    self.language = self.language == "zh" and "en" or "zh"
-    self.t = self.text.new(self.language)
-    self.confirm, self.notice = nil, ""
-    for _, k in ipairs(KINDS) do self.catalogs[k]:reset_pages() end
-    self:sync_data()
-    self:bump_route()
-    local hints = { remount = true }
-    for _, k in ipairs(KINDS) do
-        local h = self:refresh(k, 1)
-        if h.chrome then hints.chrome = true end
-    end
-    return hints
 end
 
 function Session:kinds()

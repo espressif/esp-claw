@@ -1,6 +1,6 @@
 -- App Store entry: wires pkg, session, and view. Jobs keep running after the store closes.
 local lvgl, pkg, wait = require("lvgl"), require("pkg"), require("wait")
-local app_data = require("app_data")
+local settings = require("settings")
 local display_shape = require("display_shape")
 local text = require("store_text")
 local Session = require("session")
@@ -10,18 +10,8 @@ local View = require("store_view")
 local launch = args or {}
 local shape_override = launch.shape and { shape = launch.shape, corner_radius = launch.corner_radius } or nil
 
-local function save_language(data, language)
-    if not data then return false end
-    data.language = language
-    local saved, err = app_data.save(data)
-    if not saved then print("[AppStore] save language: " .. err.message) end
-    return saved
-end
-
 local function run()
-    local data, load_err = app_data.load()
-    if not data then print("[AppStore] load language: " .. load_err.message) end
-    local language = data and data.language == "zh" and "zh" or "en"
+    local language = settings.get("ui_language")
     lvgl.init()
     local screen = lvgl.create_screen()
     local width, height = screen:get_size()
@@ -30,7 +20,8 @@ local function run()
     local session = Session.new({
         pkg = pkg,
         text = text,
-        language = language,
+        -- The catalog defaults to English when lang is omitted.
+        catalog_lang = language == "zh-cn" and language or nil,
         t = text.new(language),
         S = lvgl.SYMBOL,
     })
@@ -63,7 +54,6 @@ local function run()
     function actions.primary(entry) apply(session:primary(entry)) end
     function actions.secondary(entry) apply(session:secondary(entry)) end
     function actions.cancel(entry) apply(session:cancel(entry)) end
-    function actions.language() apply(session:switch_language()) end
 
     local watch <close>, err = pkg.watch()
     if not watch then session.notice = session:error_text(err) end
@@ -78,14 +68,7 @@ local function run()
     while running do
         paint()
         local ready = wait.any(sources)
-        if ready[events] then
-            local previous = session.language
-            lvgl.process_events(0, 8)
-            -- Persist only the final selection after LVGL dispatch releases the UI.
-            if session.language ~= previous and not save_language(data, session.language) then
-                session.notice = session.t("err_storage")
-            end
-        end
+        if ready[events] then lvgl.process_events(0, 8) end
         if watch and ready[watch] and watch:take() then
             apply(session:ingest(Bridge.snapshot(pkg)))
         end

@@ -20,12 +20,6 @@ function Window.new(kind)
     }, Window)
 end
 
-function Window:reset_pages()
-    self.pages_loaded, self.page_data, self.items, self.has_more = 1, {}, {}, false
-    self.load_job, self.more_job, self.error = nil, nil, nil
-    self.revision = self.revision + 1
-end
-
 -- Rebuild the flat item list from cached pages; annotate with receipts and fill by_key.
 function Window:rebuild(strip_nulls, pkg_catalog, query_for_page, receipts, by_key)
     local items, has_more, pages = {}, false, 0

@@ -67,7 +67,8 @@ function W.header(parent, ctx, opts)
     local side = m.btn_h
     if action then side = max(side, ctx.sub_font:measure(action) + 2 * m.gap) end
     if opts.on_back then
-        W.button(bar, ctx, S.ANGLE_LEFT, opts.on_back, nil, m.btn_h):align("left_mid")
+        local icon = opts.home and S.LEFT or S.ANGLE_LEFT
+        W.button(bar, ctx, icon, opts.on_back, nil, m.btn_h):align("left_mid")
     end
     if action then
         local button = W.button(bar, ctx, action, opts.on_right, "accent", side)
@@ -79,14 +80,16 @@ function W.header(parent, ctx, opts)
     end
     local centered = opts.on_back or m.round
     local available = width - 2 * pad - (centered and 2 * (side + m.gap) or side)
-    local style = opts.home and not m.round and st.hero or st.title
+    local style = st.title
     local left, height = 0, m.title_font * 3 // 2
     if opts.on_back and not action and not opts.right_spinner and available < ctx.title_font:measure(opts.title) then
         -- Narrow screens can use the empty action slot for a longer title.
         centered, left = false, side + m.gap
         available = width - 2 * pad - left
     end
-    if available < ctx.title_font:measure(opts.title) then
+    if opts.home and ctx.hero_font:measure(opts.title) <= available then
+        style = st.hero
+    elseif available < ctx.title_font:measure(opts.title) then
         style, height = st.text, m.font * 3 // 2
     end
     lvgl.label(bar, {

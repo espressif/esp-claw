@@ -3,7 +3,6 @@ local lvgl = require("lvgl")
 local system = require("system")
 local ok_bm, bm = pcall(require, "board_manager")
 local ok_st, storage = pcall(require, "storage")
-local network = require("pages.wifi")
 local W = require("ui.widgets")
 local S = lvgl.SYMBOL
 local floor = math.floor
@@ -24,7 +23,7 @@ local function diagnostics(app, board)
     local ctx, t = app.ctx, app.i18n.t
     local page = W.scroll_page(app:open_modal(t("device_info")), ctx)
     local card = W.card(page, ctx, true)
-    local info, mem, sta = system.info() or {}, system.memory() or {}, network.status()
+    local info, mem, sta = system.info() or {}, system.memory() or {}, app.wifi_sta
     local chip, fw = info.chip or {}, info.firmware or {}
     local function field(name, value)
         value = tostring(value or "-")

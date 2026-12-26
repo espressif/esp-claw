@@ -33,7 +33,8 @@ end
 
 local function summary(app, id)
     if id == "wifi" then
-        local sta = network.status()
+        local sta = app.wifi_sta
+        if sta.connected == nil then return "-" end
         if sta.connected and app.ctx.M.split and sta.ssid then return sta.ssid end
         return app.i18n.t(sta.connected and "connected" or "not_connected")
     elseif id == "display" and system.backlight then
@@ -55,13 +56,17 @@ local function round_navigation(parent, app)
     local ctx, t = app.ctx, app.i18n.t
     local m, frame = ctx.M, ctx.frame
     local top = frame.rh // 5
-    local h = (frame.rh - 2 * top - 2 * m.gap) // 3
+    -- Reserve the lower arc for navigation before sizing the three rows.
+    local footer_w = 3 * m.btn_h + 2 * m.gap
+    local footer_y = (frame:bottom_for(footer_w, m.btn_h) or frame.oy + frame.rh - m.btn_h) - m.gap
+    local list_end = math.min(frame.rh - top, footer_y - frame.oy - m.gap)
+    local h = (list_end - top - 2 * m.gap) // 3
     local stride = h + m.gap
     local width = frame.rw * 84 // 100
     local extra = width - m.safe_w
-    lvgl.label(parent, { text = t("app_title"), align = "top_mid", y = top // 3, style = ctx.st.title })
+    lvgl.label(parent, { text = t("app_title"), align = "top_mid", y = frame.oy + top // 3, style = ctx.st.title })
     local list = lvgl.container(parent, {
-        y = top, align = "top_mid", w = width, h = 3 * h + 2 * m.gap,
+        y = frame.oy + top, align = "top_mid", w = width, h = 3 * h + 2 * m.gap,
         style = { pad_row = m.gap }, flex = { flow = "column", cross = "center", track = "center" },
         scroll = { dir = "ver", scrollbar = "off", snap_y = "start" },
     })
@@ -76,7 +81,8 @@ local function round_navigation(parent, app)
         })
         cards[i] = card
     end
-    local hint = lvgl.label(parent, { text = S.ANGLE_DOWN, align = "bottom_mid", y = -top // 3, style = ctx.st.title })
+    W.button(parent, ctx, S.LEFT, app.exit, nil, m.btn_h):set_pos((m.width - footer_w) // 2, footer_y)
+    local hint = lvgl.label(parent, { text = S.ANGLE_DOWN, align = "top_mid", y = footer_y, h = m.btn_h, style = ctx.st.title })
     local function curve()
         local _, y = list:get_scroll()
         for i, card in ipairs(cards) do
@@ -102,7 +108,7 @@ local function navigation(parent, app)
         x = side and 0 or m.x, y = m.y, w = width, h = m.h,
         style = { bg_color = side and c.sidebar or c.bg },
     })
-    W.header(container, ctx, { title = t("app_title"), home = true, w = width })
+    W.header(container, ctx, { title = t("app_title"), home = true, w = width, on_back = app.exit })
     local pad = side and m.gap or m.pad
     local gap = side and m.gap // 2 or 0
     local list = lvgl.container(container, {
@@ -168,14 +174,14 @@ local function run()
     local m = ctx.M
     screen:add_style(ctx.st.bg)
     screen:set_flag("scrollable", false)
-    screen:load()
 
     local top = lvgl.layer_top()
     local app = {
         ctx = ctx, categories = categories(), i18n = i18n.new(settings.get("ui_language")),
         content = lvgl.container(screen, { w = width, h = height }),
-        dirty = true, nav_scroll = 0, wifi_networks = {}, sidebar_rows = {},
+        nav_scroll = 0, wifi_sta = {}, wifi_networks = {}, sidebar_rows = {},
     }
+    local worker, status_pending = nil, network.available()
 
     function app:toast(msg, tone)
         if self.toast_obj then self.toast_obj:delete() end
@@ -215,7 +221,14 @@ local function run()
     function app:select(cat)
         if self.current == cat or self.modal then return end
         self.current, self.dirty, self.navigating = cat, true, true
-        if cat and cat.id == "wifi" and #self.wifi_networks == 0 and not self.worker then self:start_wifi_scan() end
+        if cat and cat.id == "wifi" and #self.wifi_networks == 0 and (not worker or worker.action == "status") then
+            self:start_wifi_scan()
+        end
+    end
+
+    -- Only the back button on the main page exits; swipes stay within Settings.
+    function app.exit()
+        app.exiting = true
     end
 
     function app.back()
@@ -226,9 +239,9 @@ local function run()
         if not app.modal and ev.gesture_dir == "right" then app.back() end
     end)
 
-    -- A single watched worker serializes scans and connections without blocking LVGL.
+    -- Serialize driver requests, including link status, outside the UI job.
     local function start_worker(request)
-        if app.worker then
+        if worker then
             app:toast(app.i18n.t("op_busy"), "warn")
             return false
         end
@@ -237,12 +250,17 @@ local function run()
             app:toast((err and err.message) or app.i18n.t("op_failed"), "danger")
             return false
         end
-        app.worker, app.wifi_scanning = job, request.action == "scan"
+        worker = { watch = job.watch, action = request.action }
         return true
     end
 
     function app:start_wifi_scan()
-        if start_worker({ action = "scan", limit = 20 }) then self.dirty = true end
+        if worker and worker.action == "connect" then
+            self:toast(self.i18n.t("op_busy"), "warn")
+            return
+        end
+        if not worker then status_pending = true end
+        self.wifi_scanning, self.dirty = true, true
     end
 
     function app:start_wifi_connect(ssid, password)
@@ -252,43 +270,69 @@ local function run()
         end
     end
 
-    local function network_changed()
-        if not app.current or app.current.id == "wifi" then app.dirty = true end
-        app:refresh_summary()
+    -- Fetch the link before scanning and coalesce link events while the driver is busy.
+    local function dispatch_wifi()
+        if worker then return end
+        if status_pending then
+            status_pending = false
+            if start_worker({ action = "status" }) then return end
+        end
+        if app.wifi_scanning and not start_worker({ action = "scan", limit = 20 }) then
+            app.wifi_scanning = false
+            if app.current and app.current.id == "wifi" then paint(app) end
+        end
     end
 
     local function finish_worker()
-        local watch, scanning = app.worker.watch, app.wifi_scanning
+        local watch, action = worker.watch, worker.action
         local status = watch:result()
         pcall(function() watch:close() end)
-        app.worker, app.wifi_scanning = nil, false
+        worker = nil
+        if action == "scan" then
+            app.wifi_scanning = false
+            if app.current and app.current.id == "wifi" then app.dirty = true end
+        elseif action == "connect" then
+            status_pending = true
+        end
         local result = status and status.status == "done" and status.value
         if not result or not result.ok then
             app:toast(network.format_wifi_error(app.i18n.t, (result and result.err) or (status and status.error)), "danger")
-        elseif scanning then
+        elseif action == "status" then
+            app.wifi_sta = result.sta
+            if not app.current or app.current.id == "wifi" then
+                app.dirty = true
+            elseif app.sidebar_rows.wifi then
+                app.sidebar_rows.wifi:set_text(summary(app, "wifi"))
+            end
+        elseif action == "scan" then
             app.wifi_networks = result.networks or {}
         else
             app:toast(app.i18n.t("connected") .. ": " .. (result.ssid or ""), "success")
         end
-        network_changed()
     end
 
     if m.split then app:select(app.categories[1]) end
+    paint(app)
+    screen:load()
     local events = lvgl.events()
     local wifi_watch <close> = network.watch()
     local ticker = time.periodic(1000)
     while true do
         if app.dirty then paint(app) end
+        dispatch_wifi()
         local sources = { events, ticker }
         if wifi_watch then sources[#sources + 1] = wifi_watch end
-        if app.worker then sources[#sources + 1] = app.worker.watch end
+        if worker then sources[#sources + 1] = worker.watch end
         local ready = wait.any(sources)
-        if ready[events] then lvgl.process_events(0, 8) end
+        if ready[events] then
+            lvgl.process_events(0, 8)
+            if app.exiting then return end
+        end
         if wifi_watch and ready[wifi_watch] then
             while wifi_watch:take() do end
-            network_changed()
+            status_pending = true
         end
-        if app.worker and ready[app.worker.watch] then finish_worker() end
+        if worker and ready[worker.watch] then finish_worker() end
         if ready[ticker] then
             ticker:reset()
             if app.toast_obj and time.elapsed_ms(app.toast_start) >= TOAST_MS then
