@@ -26,15 +26,46 @@ static const claw_test_lua_script_t s_scripts[] = {
 };
 
 static claw_restart_handle_t s_restart;
+static uint8_t s_bl_brightness = 80;
+static int s_haptic_calls;
+
+static esp_err_t fake_bl_info(lua_system_backlight_info_t *out)
+{
+    *out = (lua_system_backlight_info_t) {
+        .supported = true, .dimmable = true, .brightness = s_bl_brightness
+    };
+    return ESP_OK;
+}
+
+static esp_err_t fake_bl_set_live(uint8_t percent)
+{
+    s_bl_brightness = percent;
+    return ESP_OK;
+}
+
+static bool fake_haptic_click(void)
+{
+    s_haptic_calls++;
+    return true;
+}
 
 static esp_err_t install(claw_lua_runtime_handle_t runtime, void *ctx)
 {
-    const lua_module_system_config_t config = {.restart = ctx};
+    const lua_module_system_config_t config = {
+        .restart = ctx,
+        .backlight = {
+            .get_info = fake_bl_info,
+            .set_live = fake_bl_set_live,
+        },
+        .haptic_click = fake_haptic_click,
+    };
     return lua_module_system_register(runtime, &config);
 }
 
 void claw_test_case_setup(void)
 {
+    s_bl_brightness = 80;
+    s_haptic_calls = 0;
     const claw_restart_config_t restart_config = {0};
     TEST_ASSERT_EQUAL(ESP_OK, claw_restart_create(&restart_config, &s_restart));
     const claw_test_lua_config_t config = {
@@ -89,4 +120,20 @@ TEST_CASE("system schedules, rejects a second and cancels a restart", "[system]"
                                    "ok, err = system.cancel_restart()\n"
                                    "assert(ok == nil and err.code == 'not_pending', err and err.code)\n"
                                    "return true", approve_operation);
+}
+
+TEST_CASE("system controls backlight and haptic click", "[system]")
+{
+    claw_test_lua_expect_code("local system = require('system')\n"
+                              "local info = assert(system.backlight.info())\n"
+                              "assert(info.supported and info.dimmable and info.brightness == 80)\n"
+                              "assert(system.backlight.set(55))\n"
+                              "assert(system.backlight.get() == 55)\n"
+                              "assert(not pcall(system.backlight.set, 0))\n"
+                              "assert(not pcall(system.backlight.set, 101))\n"
+                              "assert(system.language == nil)\n"
+                              "assert(system.haptic_click() == true)\n"
+                              "return true", NULL, CLAW_LUA_JOB_DONE, NULL);
+    TEST_ASSERT_EQUAL_UINT8(55, s_bl_brightness);
+    TEST_ASSERT_EQUAL_INT(1, s_haptic_calls);
 }

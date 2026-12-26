@@ -37,6 +37,9 @@ Returns `{mode, sta, ap}` without blocking:
 - The connection wait raises the [job termination error](../../runtime/claw_lua_runtime/README.md#job-termination) when the job is cancelled or its deadline passes; the network switch may continue in the background.
 - After a connection error, check `wifi.status()` for the current network and connection state; after job termination, query it from a new job. Switching may briefly interrupt the current network and any connection over it, including the one that requested the switch.
 
+### `wifi.watch()`
+- Returns a watcher usable in `require("wait").any(...)`. Call `watch:take()` to dequeue `{event, reason?}` (`event` is `"sta_connected"`, `"sta_disconnected"`, `"ap_started"`, `"ap_stopped"` or `"config_applied"`) or `false` when empty. Release with `watch:close()` or `<close>`.
+
 ## Router events
 
 Station link changes are published to the event router with `source = "wifi"` and `event_key = "sta"`:

@@ -46,11 +46,30 @@ typedef struct {
 } lua_system_theme_config_t;
 
 /**
+ * @brief Snapshot of backlight capability and brightness for system.backlight.info()
+ */
+typedef struct {
+    bool supported;
+    bool dimmable;
+    uint8_t brightness;
+} lua_system_backlight_info_t;
+
+/**
+ * @brief Optional backlight bindings; supply get_info and set_live to expose system.backlight
+ */
+typedef struct {
+    esp_err_t (*get_info)(lua_system_backlight_info_t *out);
+    esp_err_t (*set_live)(uint8_t percent);
+} lua_system_backlight_config_t;
+
+/**
  * @brief Optional application integrations of the "system" module; zero-initialize unused fields
  */
 typedef struct {
     claw_restart_handle_t restart; /*!< Borrowed restart scheduler, outliving the runtime; enables system.restart() and system.cancel_restart() */
     lua_system_theme_config_t theme; /*!< Leave zeroed when the desktop is unavailable. */
+    lua_system_backlight_config_t backlight; /*!< Leave zeroed when backlight control is unavailable. */
+    bool (*haptic_click)(void); /*!< Optional short haptic click callback. */
 } lua_module_system_config_t;
 
 /**
