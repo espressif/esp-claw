@@ -9,11 +9,6 @@ function M.available()
     return ok_wifi and wifi.status ~= nil
 end
 
-function M.status()
-    local status = M.available() and wifi.status()
-    return status and status.sta or {}
-end
-
 function M.watch()
     if ok_wifi and wifi.watch then return wifi.watch() end
 end
@@ -115,7 +110,7 @@ end
 function M.render(parent, ctx, app)
     local t, m = app.i18n.t, ctx.M
     local page = W.scroll_page(parent, ctx)
-    local sta = M.status()
+    local sta = app.wifi_sta
     local row_h = math.max(m.row_h, (m.font + m.sub_font) * 3 // 2 + m.sub_font // 2)
     if sta.connected or sta.configured then
         local card = W.card(page, ctx, false)
