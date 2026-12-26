@@ -90,6 +90,28 @@ static void anim_exec_scroll_y(void *var, int32_t v)
     lv_obj_scroll_to_y((lv_obj_t *)var, v, LV_ANIM_OFF);
 }
 
+static void anim_exec_translate_x(void *var, int32_t v)
+{
+    lv_obj_set_style_translate_x((lv_obj_t *)var, v, 0);
+}
+
+static void anim_exec_translate_y(void *var, int32_t v)
+{
+    lv_obj_set_style_translate_y((lv_obj_t *)var, v, 0);
+}
+
+static void anim_exec_transform_scale(void *var, int32_t v)
+{
+    int32_t s = v < 1 ? 1 : v;
+    lv_obj_set_style_transform_scale_x((lv_obj_t *)var, s, 0);
+    lv_obj_set_style_transform_scale_y((lv_obj_t *)var, s, 0);
+}
+
+static void anim_exec_transform_rotation(void *var, int32_t v)
+{
+    lv_obj_set_style_transform_rotation((lv_obj_t *)var, v, 0);
+}
+
 typedef enum {
     ANIM_PROP_X,
     ANIM_PROP_Y,
@@ -102,6 +124,10 @@ typedef enum {
     ANIM_PROP_IMAGE_SCALE,
     ANIM_PROP_SCROLL_X,
     ANIM_PROP_SCROLL_Y,
+    ANIM_PROP_TRANSLATE_X,
+    ANIM_PROP_TRANSLATE_Y,
+    ANIM_PROP_TRANSFORM_SCALE,
+    ANIM_PROP_TRANSFORM_ROTATION,
 } lua_lvgl_anim_prop_t;
 
 static bool parse_anim_prop(const char *name, lua_lvgl_anim_prop_t *out)
@@ -121,6 +147,10 @@ static bool parse_anim_prop(const char *name, lua_lvgl_anim_prop_t *out)
         {"image_scale", ANIM_PROP_IMAGE_SCALE},
         {"scroll_x", ANIM_PROP_SCROLL_X},
         {"scroll_y", ANIM_PROP_SCROLL_Y},
+        {"translate_x", ANIM_PROP_TRANSLATE_X},
+        {"translate_y", ANIM_PROP_TRANSLATE_Y},
+        {"transform_scale", ANIM_PROP_TRANSFORM_SCALE},
+        {"transform_rotation", ANIM_PROP_TRANSFORM_ROTATION},
     };
     for (size_t i = 0; i < sizeof(s_props) / sizeof(s_props[0]); i++) {
         if (strcmp(name, s_props[i].name) == 0) {
@@ -131,7 +161,7 @@ static bool parse_anim_prop(const char *name, lua_lvgl_anim_prop_t *out)
     return false;
 }
 
-static lv_anim_path_cb_t parse_easing(const char *name, bool *ok)
+lv_anim_path_cb_t lua_lvgl_parse_easing(const char *name, bool *ok)
 {
     static const struct {
         const char *name;
@@ -240,6 +270,26 @@ static lv_anim_exec_xcb_t resolve_exec_cb(lua_lvgl_anim_prop_t prop, lua_lvgl_ob
             *out_current = lv_obj_get_scroll_y(obj);
         }
         return anim_exec_scroll_y;
+    case ANIM_PROP_TRANSLATE_X:
+        if (out_current) {
+            *out_current = lv_obj_get_style_translate_x(obj, LV_PART_MAIN);
+        }
+        return anim_exec_translate_x;
+    case ANIM_PROP_TRANSLATE_Y:
+        if (out_current) {
+            *out_current = lv_obj_get_style_translate_y(obj, LV_PART_MAIN);
+        }
+        return anim_exec_translate_y;
+    case ANIM_PROP_TRANSFORM_SCALE:
+        if (out_current) {
+            *out_current = lv_obj_get_style_transform_scale_x(obj, LV_PART_MAIN);
+        }
+        return anim_exec_transform_scale;
+    case ANIM_PROP_TRANSFORM_ROTATION:
+        if (out_current) {
+            *out_current = lv_obj_get_style_transform_rotation(obj, LV_PART_MAIN);
+        }
+        return anim_exec_transform_rotation;
     }
     *out_err = "lvgl animate prop is invalid";
     return NULL;
@@ -331,7 +381,7 @@ int lua_lvgl_obj_animate(lua_State *L)
     if (repeat_delay < 0 || reverse_duration < 0 || reverse_delay < 0) {
         return luaL_error(L, "lvgl animate delays and reverse_duration must be non-negative");
     }
-    path_cb = parse_easing(lua_lvgl_get_opt_string_field(L, 2, "easing"), &easing_ok);
+    path_cb = lua_lvgl_parse_easing(lua_lvgl_get_opt_string_field(L, 2, "easing"), &easing_ok);
     if (!easing_ok) {
         return luaL_error(L, "lvgl animate 'easing' is invalid");
     }

@@ -156,6 +156,13 @@ static const luaL_Reg lua_lvgl_roller_methods[] = {
     {NULL, NULL},
 };
 
+static const luaL_Reg lua_lvgl_keyboard_methods[] = {
+    {"set_textarea", lua_lvgl_keyboard_set_textarea},
+    {"set_mode", lua_lvgl_keyboard_set_mode},
+    {"set_map", lua_lvgl_keyboard_set_map},
+    {NULL, NULL},
+};
+
 static const luaL_Reg lua_lvgl_textarea_methods[] = {
     {"set_text", lua_lvgl_set_text},
     {"get_text", lua_lvgl_get_text},
@@ -163,6 +170,8 @@ static const luaL_Reg lua_lvgl_textarea_methods[] = {
     {"delete_char", lua_lvgl_textarea_delete_char},
     {"set_cursor_pos", lua_lvgl_textarea_set_cursor_pos},
     {"set_placeholder", lua_lvgl_textarea_set_placeholder},
+    {"set_password_mode", lua_lvgl_textarea_set_password_mode},
+    {"get_password_mode", lua_lvgl_textarea_get_password_mode},
     {NULL, NULL},
 };
 
@@ -357,7 +366,7 @@ static const lua_lvgl_widget_descriptor_t s_widget_descriptors[] = {
     {LUA_LVGL_OBJ_SWITCH,      "lvgl.obj.switch",      lua_lvgl_switch_methods},
     {LUA_LVGL_OBJ_DROPDOWN,    "lvgl.obj.dropdown",    lua_lvgl_dropdown_methods},
     {LUA_LVGL_OBJ_ROLLER,      "lvgl.obj.roller",      lua_lvgl_roller_methods},
-    {LUA_LVGL_OBJ_KEYBOARD,    "lvgl.obj.keyboard",    NULL},
+    {LUA_LVGL_OBJ_KEYBOARD,    "lvgl.obj.keyboard",    lua_lvgl_keyboard_methods},
     {LUA_LVGL_OBJ_LIST,        "lvgl.obj.list",        lua_lvgl_list_methods},
     {LUA_LVGL_OBJ_LIST_TEXT,   "lvgl.obj.list_text",   lua_lvgl_button_methods},
     {LUA_LVGL_OBJ_LIST_BUTTON, "lvgl.obj.list_button", lua_lvgl_button_methods},

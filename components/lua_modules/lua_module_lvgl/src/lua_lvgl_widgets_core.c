@@ -50,11 +50,97 @@ static int lua_lvgl_create_screen(lua_State *L)
     return 1;
 }
 
+static bool parse_screen_load_anim(const char *name, lv_screen_load_anim_t *out)
+{
+    static const lua_lvgl_enum_entry_t s_anims[] = {
+        {"none", LV_SCR_LOAD_ANIM_NONE},
+        {"over_left", LV_SCR_LOAD_ANIM_OVER_LEFT},
+        {"over_right", LV_SCR_LOAD_ANIM_OVER_RIGHT},
+        {"over_top", LV_SCR_LOAD_ANIM_OVER_TOP},
+        {"over_bottom", LV_SCR_LOAD_ANIM_OVER_BOTTOM},
+        {"move_left", LV_SCR_LOAD_ANIM_MOVE_LEFT},
+        {"move_right", LV_SCR_LOAD_ANIM_MOVE_RIGHT},
+        {"move_top", LV_SCR_LOAD_ANIM_MOVE_TOP},
+        {"move_bottom", LV_SCR_LOAD_ANIM_MOVE_BOTTOM},
+        {"fade_in", LV_SCR_LOAD_ANIM_FADE_IN},
+        {"fade_out", LV_SCR_LOAD_ANIM_FADE_OUT},
+    };
+    esp_err_t err;
+    LUA_LVGL_ENUM_ASSIGN(err, s_anims, name, out, true, LV_SCR_LOAD_ANIM_NONE);
+    return err == ESP_OK;
+}
+
+static int lua_lvgl_layer_top(lua_State *L)
+{
+    lua_lvgl_state_t *lv = lua_lvgl_state(L);
+    esp_err_t err = lua_lvgl_state_lock(lv);
+    if (err != ESP_OK) {
+        return lua_lvgl_error_esp(L, "lock", err);
+    }
+    if (!lv->runtime_initialized) {
+        lua_lvgl_unlock(L);
+        return luaL_error(L, "lvgl runtime is not initialized");
+    }
+    if (!lv->top_layer || !lv_obj_is_valid(lv->top_layer)) {
+        lv_obj_t *layer = lv_obj_create(lv_layer_top());
+        if (!layer) {
+            lua_lvgl_unlock(L);
+            return luaL_error(L, "lvgl layer_top allocation failed");
+        }
+        lv_obj_remove_style_all(layer);
+        lv_obj_set_size(layer, LV_PCT(100), LV_PCT(100));
+        lv_obj_set_pos(layer, 0, 0);
+        lv_obj_set_style_bg_opa(layer, LV_OPA_TRANSP, 0);
+        lv_obj_clear_flag(layer, LV_OBJ_FLAG_SCROLLABLE | LV_OBJ_FLAG_CLICKABLE);
+        lua_lvgl_apply_default_font_locked(lv, layer);
+        lv->top_layer = layer;
+    }
+    if (!lua_lvgl_push_obj_ex(L, lv->top_layer, LUA_LVGL_OBJ_CONTAINER, true)) {
+        lua_lvgl_unlock(L);
+        return luaL_error(L, "lvgl object record allocation failed");
+    }
+    lua_lvgl_unlock(L);
+    return 1;
+}
+
 int lua_lvgl_screen_load(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    bool has_anim = !lua_isnoneornil(L, 2);
+    lv_screen_load_anim_t anim_type = LV_SCR_LOAD_ANIM_NONE;
+    int duration_ms = 250;
+    int delay_ms = 0;
+    bool auto_del = false;
+
+    if (has_anim) {
+        static const char *const fields[] = {"type", "duration", "delay", "auto_del", NULL};
+        luaL_checktype(L, 2, LUA_TTABLE);
+        lua_lvgl_check_opt_fields(L, 2, "screen.load", LUA_LVGL_OPT_FIELDS(fields));
+        if (!parse_screen_load_anim(lua_lvgl_get_opt_string_field(L, 2, "type"), &anim_type)) {
+            return luaL_error(L, "lvgl screen.load animation 'type' is invalid");
+        }
+        duration_ms = lua_lvgl_get_opt_int_field(L, 2, "duration", duration_ms);
+        delay_ms = lua_lvgl_get_opt_int_field(L, 2, "delay", delay_ms);
+        auto_del = lua_lvgl_get_opt_bool_field(L, 2, "auto_del", false);
+        luaL_argcheck(L, duration_ms >= 0, 2, "duration must be non-negative");
+        luaL_argcheck(L, delay_ms >= 0, 2, "delay must be non-negative");
+    }
+
     lv_obj_t *screen = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_SCREEN);
-    esp_err_t err = display_service_session_load_screen_locked(lua_lvgl_state(L)->display_session, screen);
+    esp_err_t err = ESP_OK;
+    if (has_anim) {
+        if (!display_service_session_is_valid(lua_lvgl_state(L)->display_session)) {
+            lua_lvgl_unlock(L);
+            return lua_lvgl_error_esp(L, "load screen", ESP_ERR_INVALID_STATE);
+        }
+        if (auto_del && screen == lv_screen_active()) {
+            lua_lvgl_unlock(L);
+            return luaL_error(L, "lvgl screen.load cannot use auto_del on the active screen");
+        }
+        lv_screen_load_anim(screen, anim_type, (uint32_t)duration_ms, (uint32_t)delay_ms, auto_del);
+    } else {
+        err = display_service_session_load_screen_locked(lua_lvgl_state(L)->display_session, screen);
+    }
 
     lua_lvgl_unlock(L);
     if (err != ESP_OK) {
@@ -807,6 +893,47 @@ static int lua_lvgl_keyboard(lua_State *L)
     return lua_lvgl_finish_widget_create_unlock(L, obj, LUA_LVGL_OBJ_KEYBOARD, &common, NULL, NULL);
 }
 
+int lua_lvgl_keyboard_set_textarea(lua_State *L)
+{
+    lua_lvgl_obj_ud_t *kb_ud = lua_lvgl_check_ud(L, 1);
+    lua_lvgl_obj_ud_t *ta_ud = NULL;
+    if (!lua_isnoneornil(L, 2)) {
+        ta_ud = lua_lvgl_test_ud(L, 2);
+        if (!ta_ud) {
+            return luaL_argerror(L, 2, "expected a textarea object or nil");
+        }
+    }
+    lv_obj_t *kb = lua_lvgl_lock_object(L, kb_ud, LUA_LVGL_OBJ_KEYBOARD);
+    lv_obj_t *ta = NULL;
+    if (ta_ud) {
+        lua_lvgl_obj_type_t ta_type;
+        const char *ta_err = NULL;
+        ta = lua_lvgl_validate_ud_locked(ta_ud, &ta_type, &ta_err);
+        if (!ta || ta_type != LUA_LVGL_OBJ_TEXTAREA) {
+            lua_lvgl_unlock(L);
+            return luaL_error(L, "%s", ta ? "lvgl keyboard textarea must be a textarea object" : ta_err);
+        }
+    }
+    lv_keyboard_set_textarea(kb, ta);
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int lua_lvgl_keyboard_set_mode(lua_State *L)
+{
+    lua_lvgl_obj_ud_t *kb_ud = lua_lvgl_check_ud(L, 1);
+    lv_keyboard_mode_t mode;
+    if (lua_lvgl_parse_keyboard_mode(luaL_checkstring(L, 2), &mode) != ESP_OK) {
+        return luaL_error(L, "lvgl keyboard mode is invalid");
+    }
+    lv_obj_t *kb = lua_lvgl_lock_object(L, kb_ud, LUA_LVGL_OBJ_KEYBOARD);
+    lv_keyboard_set_mode(kb, mode);
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
 static int lua_lvgl_textarea(lua_State *L)
 {
     lua_lvgl_obj_ud_t *parent_ud = lua_lvgl_check_ud(L, 1);
@@ -969,6 +1096,7 @@ static int lua_lvgl_line(lua_State *L)
 const luaL_Reg lua_lvgl_core_widget_funcs[] = {
     {"screen", lua_lvgl_screen},
     {"create_screen", lua_lvgl_create_screen},
+    {"layer_top", lua_lvgl_layer_top},
     {"object", lua_lvgl_object},
     {"container", lua_lvgl_container},
     {"label", lua_lvgl_label},

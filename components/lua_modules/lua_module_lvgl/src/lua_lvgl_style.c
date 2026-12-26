@@ -64,6 +64,12 @@ typedef enum {
     SP_MAX_WIDTH,
     SP_MIN_HEIGHT,
     SP_MAX_HEIGHT,
+    SP_TRANSFORM_PIVOT_X,
+    SP_TRANSFORM_PIVOT_Y,
+    SP_TRANSFORM_ROTATION,
+    SP_TRANSFORM_SCALE,
+    SP_TRANSLATE_X,
+    SP_TRANSLATE_Y,
 } lua_lvgl_style_prop_id_t;
 
 #define SP_BIT(id) (UINT64_C(1) << (id))
@@ -74,12 +80,21 @@ typedef enum {
     SV_INT,
     SV_BOOL,
     SV_DIM,
+    SV_SIGNED_DIM,
     SV_GRAD_DIR,
     SV_BORDER_SIDE,
     SV_TEXT_ALIGN,
     SV_TEXT_DECOR,
     SV_FONT,
 } lua_lvgl_style_val_kind_t;
+
+typedef struct {
+    bool present;
+    lv_style_prop_t props[LUA_LVGL_MAX_TRANSITION_PROPS + 1];
+    uint32_t duration;
+    uint32_t delay;
+    lv_anim_path_cb_t easing;
+} lua_lvgl_transition_spec_t;
 
 typedef struct {
     const char *name;
@@ -147,8 +162,14 @@ static const lua_lvgl_style_prop_desc_t s_style_props[] = {
     {"text_decor",        SP_TEXT_DECOR,        SV_TEXT_DECOR,  LV_STYLE_TEXT_DECOR,        S_OFF(text_decor)},
     {"text_letter_space", SP_TEXT_LETTER_SPACE, SV_INT,         LV_STYLE_TEXT_LETTER_SPACE, S_OFF(text_letter_space)},
     {"text_line_space",   SP_TEXT_LINE_SPACE,   SV_INT,         LV_STYLE_TEXT_LINE_SPACE,   S_OFF(text_line_space)},
-    {"text_opa",          SP_TEXT_OPA,          SV_OPA,         LV_STYLE_TEXT_OPA,          S_OFF(text_opa)},
-    {"w",                 SP_W,                 SV_DIM,         LV_STYLE_WIDTH,             S_OFF(w)},
+    {"text_opa",           SP_TEXT_OPA,           SV_OPA,         LV_STYLE_TEXT_OPA,           S_OFF(text_opa)},
+    {"transform_pivot_x",  SP_TRANSFORM_PIVOT_X,  SV_SIGNED_DIM,  LV_STYLE_TRANSFORM_PIVOT_X,  S_OFF(transform_pivot_x)},
+    {"transform_pivot_y",  SP_TRANSFORM_PIVOT_Y,  SV_SIGNED_DIM,  LV_STYLE_TRANSFORM_PIVOT_Y,  S_OFF(transform_pivot_y)},
+    {"transform_rotation", SP_TRANSFORM_ROTATION, SV_INT,         LV_STYLE_TRANSFORM_ROTATION, S_OFF(transform_rotation)},
+    {"transform_scale",    SP_TRANSFORM_SCALE,    SV_INT,         LV_STYLE_PROP_INV,           S_OFF(transform_scale)},
+    {"translate_x",        SP_TRANSLATE_X,        SV_SIGNED_DIM,  LV_STYLE_TRANSLATE_X,        S_OFF(translate_x)},
+    {"translate_y",        SP_TRANSLATE_Y,        SV_SIGNED_DIM,  LV_STYLE_TRANSLATE_Y,        S_OFF(translate_y)},
+    {"w",                  SP_W,                  SV_DIM,         LV_STYLE_WIDTH,              S_OFF(w)},
 };
 
 static const lua_lvgl_style_prop_desc_t *find_style_prop(const char *name)
@@ -241,6 +262,30 @@ static bool parse_dim_safe(lua_State *L, int index, const char *field, int32_t *
     return false;
 }
 
+static bool parse_signed_dim_safe(lua_State *L, int index, const char *field, int32_t *out, char *err, size_t err_sz)
+{
+    if (lua_isinteger(L, index)) {
+        lua_Integer v = lua_tointeger(L, index);
+        if (v < -LV_COORD_MAX || v > LV_COORD_MAX) {
+            snprintf(err, err_sz, "lvgl style '%s' is out of coordinate range", field);
+            return false;
+        }
+        *out = (int32_t)v;
+        return true;
+    }
+    if (lua_type(L, index) == LUA_TSTRING) {
+        const char *str = lua_tostring(L, index);
+        char *end = NULL;
+        long pct = strtol(str, &end, 10);
+        if (end && end != str && strcmp(end, "%") == 0 && pct >= -1000 && pct <= 1000) {
+            *out = LV_PCT((int32_t)pct);
+            return true;
+        }
+    }
+    snprintf(err, err_sz, "lvgl style '%s' must be an integer or '<N>%%'", field);
+    return false;
+}
+
 static bool color_companion_opa(lua_lvgl_style_prop_id_t id, lua_lvgl_style_prop_id_t *out_opa_id, size_t *out_opa_off)
 {
     static const struct {
@@ -311,7 +356,14 @@ static bool parse_style_value_safe(lua_State *L, int val_idx, const lua_lvgl_sty
             snprintf(err, err_sz, "lvgl style '%s' must be an integer", desc->name);
             return false;
         }
-        *(int32_t *)dst = (int32_t)lua_tointeger(L, val_idx);
+        {
+            lua_Integer v = lua_tointeger(L, val_idx);
+            if (desc->id == SP_TRANSFORM_SCALE && v < 1) {
+                snprintf(err, err_sz, "lvgl style 'transform_scale' must be positive");
+                return false;
+            }
+            *(int32_t *)dst = (int32_t)v;
+        }
         return true;
     case SV_BOOL:
         if (!lua_isboolean(L, val_idx)) {
@@ -322,6 +374,8 @@ static bool parse_style_value_safe(lua_State *L, int val_idx, const lua_lvgl_sty
         return true;
     case SV_DIM:
         return parse_dim_safe(L, val_idx, desc->name, (int32_t *)dst, err, err_sz);
+    case SV_SIGNED_DIM:
+        return parse_signed_dim_safe(L, val_idx, desc->name, (int32_t *)dst, err, err_sz);
     case SV_GRAD_DIR: {
         static const lua_lvgl_enum_entry_t s_grad_dirs[] = {
             {"none", LV_GRAD_DIR_NONE},
@@ -427,11 +481,122 @@ static void apply_implicit_color_opa_defaults(lua_lvgl_style_spec_t *spec)
     }
 }
 
-static bool parse_style_spec_safe(lua_State *L, int index, lua_lvgl_style_spec_t *out, char *err, size_t err_sz)
+static bool parse_transition_safe(lua_State *L, int index, lua_lvgl_transition_spec_t *out, char *err, size_t err_sz)
+{
+    memset(out, 0, sizeof(*out));
+    out->duration = 150;
+    bool easing_ok = false;
+    out->easing = lua_lvgl_parse_easing(NULL, &easing_ok);
+
+    index = lua_absindex(L, index);
+    if (!lua_istable(L, index)) {
+        snprintf(err, err_sz, "lvgl style 'transition' must be a table");
+        return false;
+    }
+    size_t prop_count = 0;
+    bool has_props = false;
+    lua_pushnil(L);
+    while (lua_next(L, index)) {
+        if (lua_type(L, -2) != LUA_TSTRING) {
+            lua_pop(L, 2);
+            snprintf(err, err_sz, "lvgl style transition keys must be strings");
+            return false;
+        }
+        const char *k = lua_tostring(L, -2);
+        if (strcmp(k, "props") == 0) {
+            if (!lua_istable(L, -1) || lua_rawlen(L, -1) == 0) {
+                lua_pop(L, 2);
+                snprintf(err, err_sz, "lvgl style transition 'props' must be a non-empty array");
+                return false;
+            }
+            size_t n = lua_rawlen(L, -1);
+            for (size_t i = 1; i <= n; i++) {
+                lua_rawgeti(L, -1, (lua_Integer)i);
+                const char *pname = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : NULL;
+                const lua_lvgl_style_prop_desc_t *pdesc = find_style_prop(pname);
+                lua_pop(L, 1);
+                if (!pdesc) {
+                    lua_pop(L, 2);
+                    snprintf(err, err_sz, "lvgl style transition contains unknown prop '%s'", pname ? pname : "?");
+                    return false;
+                }
+                if (pdesc->id == SP_PAD) {
+                    static const lv_style_prop_t s_pads[] = {
+                        LV_STYLE_PAD_LEFT, LV_STYLE_PAD_RIGHT, LV_STYLE_PAD_TOP, LV_STYLE_PAD_BOTTOM
+                    };
+                    if (prop_count + 4 > LUA_LVGL_MAX_TRANSITION_PROPS) {
+                        lua_pop(L, 2);
+                        snprintf(err, err_sz, "lvgl style transition supports at most %d props", LUA_LVGL_MAX_TRANSITION_PROPS);
+                        return false;
+                    }
+                    for (size_t p = 0; p < 4; p++) {
+                        out->props[prop_count++] = s_pads[p];
+                    }
+                } else if (pdesc->id == SP_TRANSFORM_SCALE) {
+                    if (prop_count + 2 > LUA_LVGL_MAX_TRANSITION_PROPS) {
+                        lua_pop(L, 2);
+                        snprintf(err, err_sz, "lvgl style transition supports at most %d props", LUA_LVGL_MAX_TRANSITION_PROPS);
+                        return false;
+                    }
+                    out->props[prop_count++] = LV_STYLE_TRANSFORM_SCALE_X;
+                    out->props[prop_count++] = LV_STYLE_TRANSFORM_SCALE_Y;
+                } else {
+                    if (prop_count + 1 > LUA_LVGL_MAX_TRANSITION_PROPS) {
+                        lua_pop(L, 2);
+                        snprintf(err, err_sz, "lvgl style transition supports at most %d props", LUA_LVGL_MAX_TRANSITION_PROPS);
+                        return false;
+                    }
+                    out->props[prop_count++] = (lv_style_prop_t)pdesc->lv_prop;
+                }
+            }
+            has_props = true;
+        } else if (strcmp(k, "duration") == 0) {
+            if (!lua_isinteger(L, -1) || lua_tointeger(L, -1) < 0) {
+                lua_pop(L, 2);
+                snprintf(err, err_sz, "lvgl style transition 'duration' must be a non-negative integer");
+                return false;
+            }
+            out->duration = (uint32_t)lua_tointeger(L, -1);
+        } else if (strcmp(k, "delay") == 0) {
+            if (!lua_isinteger(L, -1) || lua_tointeger(L, -1) < 0) {
+                lua_pop(L, 2);
+                snprintf(err, err_sz, "lvgl style transition 'delay' must be a non-negative integer");
+                return false;
+            }
+            out->delay = (uint32_t)lua_tointeger(L, -1);
+        } else if (strcmp(k, "easing") == 0) {
+            const char *ename = lua_type(L, -1) == LUA_TSTRING ? lua_tostring(L, -1) : NULL;
+            out->easing = lua_lvgl_parse_easing(ename, &easing_ok);
+            if (!ename || !easing_ok) {
+                lua_pop(L, 2);
+                snprintf(err, err_sz, "lvgl style transition 'easing' is invalid");
+                return false;
+            }
+        } else {
+            snprintf(err, err_sz, "lvgl style transition has unknown option '%s'", k);
+            lua_pop(L, 2);
+            return false;
+        }
+        lua_pop(L, 1);
+    }
+    if (!has_props || prop_count == 0) {
+        snprintf(err, err_sz, "lvgl style transition requires 'props'");
+        return false;
+    }
+    out->props[prop_count] = 0;
+    out->present = true;
+    return true;
+}
+
+static bool parse_style_spec_ext_safe(lua_State *L, int index, lua_lvgl_style_spec_t *out,
+                                      lua_lvgl_transition_spec_t *out_trans, char *err, size_t err_sz)
 {
     uint64_t explicit_mask = 0;
 
     memset(out, 0, sizeof(*out));
+    if (out_trans) {
+        memset(out_trans, 0, sizeof(*out_trans));
+    }
     index = lua_absindex(L, index);
     if (!lua_istable(L, index)) {
         snprintf(err, err_sz, "lvgl style options must be a table");
@@ -445,6 +610,19 @@ static bool parse_style_spec_safe(lua_State *L, int index, lua_lvgl_style_spec_t
             return false;
         }
         const char *key = lua_tostring(L, -2);
+        if (strcmp(key, "transition") == 0) {
+            if (!out_trans) {
+                lua_pop(L, 2);
+                snprintf(err, err_sz, "lvgl style 'transition' is only supported on lvgl.style objects");
+                return false;
+            }
+            if (!parse_transition_safe(L, lua_gettop(L), out_trans, err, err_sz)) {
+                lua_pop(L, 2);
+                return false;
+            }
+            lua_pop(L, 1);
+            continue;
+        }
         const lua_lvgl_style_prop_desc_t *desc = find_style_prop(key);
         if (!desc) {
             lv_style_selector_t sel;
@@ -466,6 +644,11 @@ static bool parse_style_spec_safe(lua_State *L, int index, lua_lvgl_style_spec_t
     }
     apply_implicit_color_opa_defaults(out);
     return true;
+}
+
+static bool parse_style_spec_safe(lua_State *L, int index, lua_lvgl_style_spec_t *out, char *err, size_t err_sz)
+{
+    return parse_style_spec_ext_safe(L, index, out, NULL, err, err_sz);
 }
 
 void lua_lvgl_parse_style_spec(lua_State *L, int index, lua_lvgl_style_spec_t *out)
@@ -584,6 +767,11 @@ static bool classify_style_table(lua_State *L, int index, bool *out_is_selector_
         }
         const char *key = lua_tostring(L, -1);
         lv_style_selector_t sel;
+        if (strcmp(key, "transition") == 0) {
+            snprintf(err, err_sz, "lvgl style 'transition' is only supported on lvgl.style objects");
+            lua_pop(L, 1);
+            return false;
+        }
         if (lua_lvgl_is_style_field_name(key)) {
             has_prop_keys = true;
         } else if (lua_lvgl_parse_selector(key, false, &sel) == ESP_OK) {
@@ -710,7 +898,8 @@ static bool apply_style_spec_common_locked(lua_lvgl_state_t *lv, lv_obj_t *obj, 
         case SV_COLOR:      v.color = *(const lv_color_t *)src; break;
         case SV_OPA:        v.num = *(const lv_opa_t *)src; break;
         case SV_INT:
-        case SV_DIM:        v.num = *(const int32_t *)src; break;
+        case SV_DIM:
+        case SV_SIGNED_DIM: v.num = *(const int32_t *)src; break;
         case SV_BOOL:       v.num = *(const bool *)src ? 1 : 0; break;
         case SV_GRAD_DIR:   v.num = (int32_t) * (const lv_grad_dir_t *)src; break;
         case SV_BORDER_SIDE: v.num = (int32_t) * (const lv_border_side_t *)src; break;
@@ -723,6 +912,9 @@ static bool apply_style_spec_common_locked(lua_lvgl_state_t *lv, lv_obj_t *obj, 
             write_style_prop(obj, style, selector, LV_STYLE_PAD_RIGHT, v);
             write_style_prop(obj, style, selector, LV_STYLE_PAD_TOP, v);
             write_style_prop(obj, style, selector, LV_STYLE_PAD_BOTTOM, v);
+        } else if (desc->id == SP_TRANSFORM_SCALE) {
+            write_style_prop(obj, style, selector, LV_STYLE_TRANSFORM_SCALE_X, v);
+            write_style_prop(obj, style, selector, LV_STYLE_TRANSFORM_SCALE_Y, v);
         } else {
             write_style_prop(obj, style, selector, (lv_style_prop_t)desc->lv_prop, v);
         }
@@ -798,13 +990,29 @@ void lua_lvgl_release_styles_locked(lua_lvgl_state_t *lv)
     }
 }
 
+static void apply_transition_to_record_locked(lua_lvgl_style_record_t *rec, const lua_lvgl_transition_spec_t *trans)
+{
+    if (!trans || !trans->present) {
+        return;
+    }
+    memcpy(rec->transition_props, trans->props, sizeof(rec->transition_props));
+    lv_style_transition_dsc_init(&rec->transition, rec->transition_props,
+                                 trans->easing, trans->duration, trans->delay, NULL);
+    lv_style_set_transition(&rec->style, &rec->transition);
+    rec->has_transition = true;
+}
+
 static int lua_lvgl_style_create(lua_State *L)
 {
     bool has_props = !lua_isnoneornil(L, 1);
     lua_lvgl_style_spec_t spec = {0};
+    lua_lvgl_transition_spec_t trans = {0};
 
     if (has_props) {
-        lua_lvgl_parse_style_spec(L, 1, &spec);
+        char parse_err[160] = {0};
+        if (!parse_style_spec_ext_safe(L, 1, &spec, &trans, parse_err, sizeof(parse_err))) {
+            return luaL_error(L, "%s", parse_err);
+        }
     }
 
     /* Pre-allocate userdata outside the LVGL lock. */
@@ -838,9 +1046,11 @@ static int lua_lvgl_style_create(lua_State *L)
         if (!lua_lvgl_apply_style_spec_to_style_locked(lv, &rec->style, &spec, &style_err)) {
             lv_style_reset(&rec->style);
             free(rec);
+            rec = NULL;
             lua_lvgl_state_unlock(lv);
             return luaL_error(L, "%s", style_err);
         }
+        apply_transition_to_record_locked(rec, &trans);
     }
     rec->next = lv->styles;
     lv->styles = rec;
@@ -853,10 +1063,14 @@ static int lua_lvgl_style_set(lua_State *L)
 {
     lua_lvgl_style_ud_t *ud = (lua_lvgl_style_ud_t *)luaL_checkudata(L, 1, LUA_LVGL_STYLE_MT);
     lua_lvgl_style_spec_t spec;
+    lua_lvgl_transition_spec_t trans = {0};
+    char parse_err[160] = {0};
     const char *style_err = NULL;
     lua_lvgl_state_t *lv = lua_lvgl_state(L);
 
-    lua_lvgl_parse_style_spec(L, 2, &spec);
+    if (!parse_style_spec_ext_safe(L, 2, &spec, &trans, parse_err, sizeof(parse_err))) {
+        return luaL_error(L, "%s", parse_err);
+    }
     esp_err_t err = lua_lvgl_state_lock(lv);
     if (err != ESP_OK) {
         return lua_lvgl_error_esp(L, "lock", err);
@@ -866,6 +1080,7 @@ static int lua_lvgl_style_set(lua_State *L)
         lua_lvgl_state_unlock(lv);
         return luaL_error(L, "%s", style_err);
     }
+    apply_transition_to_record_locked(rec, &trans);
     lv_obj_report_style_change(&rec->style);
     lua_lvgl_state_unlock(lv);
     lua_pushboolean(L, 1);
@@ -888,6 +1103,7 @@ static int lua_lvgl_style_reset(lua_State *L)
         return luaL_error(L, "%s", style_err);
     }
     lv_style_reset(&rec->style);
+    rec->has_transition = false;
     lv_obj_report_style_change(&rec->style);
     lua_lvgl_state_unlock(lv);
     lua_pushboolean(L, 1);

@@ -623,3 +623,27 @@ int lua_lvgl_textarea_set_placeholder(lua_State *L)
     lua_pushboolean(L, 1);
     return 1;
 }
+
+int lua_lvgl_textarea_set_password_mode(lua_State *L)
+{
+    lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    luaL_checktype(L, 2, LUA_TBOOLEAN);
+    bool enabled = lua_toboolean(L, 2) != 0;
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_TEXTAREA);
+
+    lv_textarea_set_password_mode(obj, enabled);
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, 1);
+    return 1;
+}
+
+int lua_lvgl_textarea_get_password_mode(lua_State *L)
+{
+    lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
+    lv_obj_t *obj = lua_lvgl_lock_object(L, ud, LUA_LVGL_OBJ_TEXTAREA);
+    bool enabled = lv_textarea_get_password_mode(obj);
+
+    lua_lvgl_unlock(L);
+    lua_pushboolean(L, enabled);
+    return 1;
+}

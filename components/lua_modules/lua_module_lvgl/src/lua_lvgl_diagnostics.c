@@ -211,6 +211,11 @@ static int diagnostic_inspect(lua_State *L)
     lv_obj_t *screen = lv_display_get_screen_active(lv->display);
     lv_obj_update_layout(screen);
     diagnostic_visit(lv, &tree, screen, 0, 0);
+    // Only walk the session-owned top overlay, never display_service's internal blockers on lv_layer_top().
+    if (lv->top_layer && lv_obj_is_valid(lv->top_layer)) {
+        lv_obj_update_layout(lv->top_layer);
+        diagnostic_visit(lv, &tree, lv->top_layer, 0, 0);
+    }
     lua_lvgl_unlock(L);
     lua_createtable(L, 0, 2);
     int result = lua_gettop(L);
@@ -343,7 +348,7 @@ static int diagnostic_screenshot(lua_State *L)
 static int diagnostic_dispatch_event(lua_State *L)
 {
     lua_lvgl_state_t *lv = lua_lvgl_state(L);
-    static const char *const dispatch_event_fields[] = {"target", "event", NULL};
+    static const char *const dispatch_event_fields[] = {"target", "event", "value", "text", NULL};
 
     luaL_checktype(L, 1, LUA_TTABLE);
     lua_lvgl_check_opt_fields(L, 1, "dispatch_event", LUA_LVGL_OPT_FIELDS(dispatch_event_fields));
@@ -360,9 +365,47 @@ static int diagnostic_dispatch_event(lua_State *L)
         code = LV_EVENT_PRESSED;
     } else if (!strcmp(event, "released")) {
         code = LV_EVENT_RELEASED;
+    } else if (!strcmp(event, "value_changed")) {
+        code = LV_EVENT_VALUE_CHANGED;
+    } else if (!strcmp(event, "ready")) {
+        code = LV_EVENT_READY;
+    } else if (!strcmp(event, "cancel")) {
+        code = LV_EVENT_CANCEL;
     } else {
-        return claw_lua_module_error(L, "invalid_args", "test event must be clicked, pressed or released");
+        return claw_lua_module_error(L, "invalid_args",
+                                     "test event must be clicked, pressed, released, value_changed, ready or cancel");
     }
+
+    bool has_value = false, value_is_bool = false, bool_val = false;
+    lua_Integer int_val = 0;
+    lua_getfield(L, 1, "value");
+    if (!lua_isnil(L, -1)) {
+        has_value = true;
+        if (lua_isboolean(L, -1)) {
+            value_is_bool = true;
+            bool_val = lua_toboolean(L, -1) != 0;
+        } else if (lua_isinteger(L, -1)) {
+            int_val = lua_tointeger(L, -1);
+        } else {
+            lua_pop(L, 1);
+            return claw_lua_module_error(L, "invalid_args", "value must be an integer or boolean");
+        }
+    }
+    lua_pop(L, 1);
+
+    bool has_text = false;
+    const char *text_val = NULL;
+    lua_getfield(L, 1, "text");
+    if (!lua_isnil(L, -1)) {
+        if (lua_type(L, -1) != LUA_TSTRING) {
+            lua_pop(L, 1);
+            return claw_lua_module_error(L, "invalid_args", "text must be a string");
+        }
+        has_text = true;
+        text_val = lua_tostring(L, -1);
+    }
+    // Keep text string anchored on the Lua stack until lv_textarea_set_text completes.
+
     // Allocate the receipt before injecting an event; failure must not invite replay.
     lua_createtable(L, 0, 2);
     lua_pushliteral(L, "accepted"); lua_setfield(L, -2, "status");
@@ -373,24 +416,95 @@ static int diagnostic_dispatch_event(lua_State *L)
         return diagnostic_error(L, err);
     }
     lv_obj_t *obj = NULL;
+    lua_lvgl_obj_type_t obj_type = LUA_LVGL_OBJ_GENERIC;
     for (lua_lvgl_obj_record_t *record = lv->records; record; record = record->next) {
         char candidate[18]; diagnostic_target(candidate, sizeof(candidate), record);
         if (record->valid && record->generation == lv->generation && !strcmp(candidate, target)) {
             obj = record->obj;
+            obj_type = record->type;
             break;
         }
     }
-    bool enabled = obj && lv_obj_get_screen(obj) == lv_display_get_screen_active(lv->display) &&
-                   !lv_obj_has_state(obj, LV_STATE_DISABLED) && lv_obj_is_visible(obj);
+    lv_obj_t *obj_scr = obj ? lv_obj_get_screen(obj) : NULL;
+    bool on_visible_layer = obj_scr == lv_display_get_screen_active(lv->display) ||
+                            obj_scr == lv_display_get_layer_top(lv->display);
+    bool enabled = obj && on_visible_layer && !lv_obj_has_state(obj, LV_STATE_DISABLED) && lv_obj_is_visible(obj);
+    if (!enabled) {
+        lua_lvgl_unlock(L);
+        return claw_lua_module_error(L, "not_found", "target is stale, hidden, disabled or deleted");
+    }
+
+    const char *apply_err = NULL;
+    if (has_value) {
+        switch (obj_type) {
+        case LUA_LVGL_OBJ_BAR:
+            if (value_is_bool) {
+                apply_err = "bar value must be an integer";
+            } else {
+                lv_bar_set_value(obj, (int32_t)int_val, LV_ANIM_OFF);
+            }
+            break;
+        case LUA_LVGL_OBJ_SLIDER:
+            if (value_is_bool) {
+                apply_err = "slider value must be an integer";
+            } else {
+                lv_slider_set_value(obj, (int32_t)int_val, LV_ANIM_OFF);
+            }
+            break;
+        case LUA_LVGL_OBJ_ARC:
+            if (value_is_bool) {
+                apply_err = "arc value must be an integer";
+            } else {
+                lv_arc_set_value(obj, (int32_t)int_val);
+            }
+            break;
+        case LUA_LVGL_OBJ_SWITCH:
+        case LUA_LVGL_OBJ_CHECKBOX:
+            if (!value_is_bool) {
+                apply_err = "switch/checkbox value must be a boolean";
+            } else if (bool_val) {
+                lv_obj_add_state(obj, LV_STATE_CHECKED);
+            } else {
+                lv_obj_remove_state(obj, LV_STATE_CHECKED);
+            }
+            break;
+        case LUA_LVGL_OBJ_DROPDOWN:
+            if (value_is_bool || int_val < 1 || (uint32_t)(int_val - 1) >= lv_dropdown_get_option_count(obj)) {
+                apply_err = "dropdown value out of range";
+            } else {
+                lv_dropdown_set_selected(obj, (uint32_t)(int_val - 1));
+            }
+            break;
+        case LUA_LVGL_OBJ_ROLLER:
+            if (value_is_bool || int_val < 1 || (uint32_t)(int_val - 1) >= lv_roller_get_option_count(obj)) {
+                apply_err = "roller value out of range";
+            } else {
+                lv_roller_set_selected(obj, (uint32_t)(int_val - 1), LV_ANIM_OFF);
+            }
+            break;
+        default:
+            apply_err = "value is not supported for this widget type";
+            break;
+        }
+    }
+    if (!apply_err && has_text) {
+        if (obj_type != LUA_LVGL_OBJ_TEXTAREA) {
+            apply_err = "text is only supported for textarea widgets";
+        } else {
+            lv_textarea_set_text(obj, text_val);
+        }
+    }
+    if (apply_err) {
+        lua_lvgl_unlock(L);
+        return claw_lua_module_error(L, "invalid_args", apply_err);
+    }
+
     // LVGL pressed/released parameters are input-device pointers, never a marker.
     bool previous_synthetic = lv->synthetic_dispatch;
     lv->synthetic_dispatch = true;
-    lv_result_t sent = enabled ? lv_obj_send_event(obj, code, NULL) : LV_RESULT_INVALID;
+    lv_result_t sent = lv_obj_send_event(obj, code, NULL);
     lv->synthetic_dispatch = previous_synthetic;
     lua_lvgl_unlock(L);
-    if (!enabled) {
-        return claw_lua_module_error(L, "not_found", "target is stale, hidden, disabled or deleted");
-    }
     if (sent != LV_RESULT_OK) {
         return claw_lua_module_error(L, "event_failed", "event dispatch ended without confirmation; do not replay automatically");
     }

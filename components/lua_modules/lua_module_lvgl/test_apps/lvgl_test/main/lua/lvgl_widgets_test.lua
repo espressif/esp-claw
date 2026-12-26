@@ -452,6 +452,18 @@ local ok, err = pcall(function()
     ta:delete_char()
     check_eq(ta:get_text(), "h!", "textarea delete_char")
     ta:set_placeholder("type here")
+    check_eq(ta:get_password_mode(), false, "textarea default password mode")
+    check(ta:set_password_mode(true), "textarea set_password_mode(true)")
+    check_eq(ta:get_password_mode(), true, "textarea password mode enabled")
+    check(ta:set_password_mode(false), "textarea set_password_mode(false)")
+    check_eq(ta:get_password_mode(), false, "textarea password mode disabled")
+    local kb = lvgl.keyboard(root, { w = width - 24, h = 90 })
+    check(kb:set_textarea(ta), "keyboard set_textarea(ta)")
+    check(kb:set_mode("number"), "keyboard set_mode(number)")
+    check(kb:set_mode("text_lower"), "keyboard set_mode(text_lower)")
+    check(kb:set_textarea(nil), "keyboard set_textarea(nil)")
+    rejects(function() kb:set_mode("invalid_mode") end, "invalid")
+    rejects(function() kb:set_textarea(root) end, "textarea")
 
     -- Text measurement.
     local tw, th = lvgl.measure_text("Hello LVGL", { max_width = 120, letter_space = 1, line_space = 2 })
@@ -615,6 +627,105 @@ local ok, err = pcall(function()
     shared_card:reset()
     narrow:delete()
     short:delete()
+
+    -- Verify transform styles, style transitions, and transform animations.
+    local trans_style = lvgl.style({
+        bg_color = "#1e293b",
+        translate_x = 4,
+        translate_y = -2,
+        transform_scale = 280,
+        transform_rotation = 150,
+        transform_pivot_x = "50%",
+        transform_pivot_y = "50%",
+        transition = { props = { "bg_color", "transform_scale" }, duration = 120, easing = "ease_in_out" },
+    })
+    local trans_box = lvgl.container(scr, { w = 40, h = 24, style = trans_style })
+    rejects(function() trans_box:set_style({ transition = { props = { "bg_color" }, duration = 50 } }) end, "lvgl.style")
+    rejects(function() lvgl.style({ transform_scale = 0 }) end, "positive")
+    rejects(function() lvgl.style({ transition = { props = {}, duration = 50 } }) end, "non-empty")
+    check(trans_box:animate({ prop = "translate_x", to = 12, duration = 20 }), "animate translate_x")
+    check(trans_box:animate({ prop = "transform_scale", to = 256, duration = 20 }), "animate transform_scale")
+    check(trans_box:animate({ prop = "transform_rotation", to = 0, duration = 20 }), "animate transform_rotation")
+    trans_box:stop_anim()
+    trans_box:delete()
+
+    -- Verify custom keyboard map slots, dual-keyboard sync, and validation.
+    local kb_map_a = lvgl.keyboard(scr, { w = width - 24, h = 80 })
+    local kb_map_b = lvgl.keyboard(scr, { w = width - 24, h = 80 })
+    check(kb_map_a:set_map("user_1", { "1", "2", "3", "\n", "OK" }), "keyboard set_map user_1")
+    check(kb_map_a:set_mode("user_1"), "keyboard a set_mode user_1")
+    check(kb_map_b:set_mode("user_1"), "keyboard b set_mode user_1")
+    check(kb_map_a:set_map("user_1", { "A", "B", "\n", "C", "D" }), "keyboard replace user_1 with sibling active")
+    kb_map_a:update_layout()
+    kb_map_b:update_layout()
+    lvgl.process_events(20)
+    check(kb_map_a:set_mode("text_lower"), "keyboard a switch back to text_lower")
+    check(kb_map_a:set_map("user_1", { "X", "Y", "Z" }), "keyboard replace user_1 while only b uses it")
+    kb_map_b:update_layout()
+    lvgl.process_events(20)
+    rejects(function() kb_map_a:set_map("number", { "1", "2" }) end, "user_1..user_4")
+    rejects(function() kb_map_a:set_map("user_2", { "A", "B" }, { 1 }) end, "ctrl_map")
+    kb_map_b:delete()
+    kb_map_a:delete()
+
+    -- Verify layer_top persistence, inspection/dispatch on layer_top, and animated screen transitions.
+    local top_a = lvgl.layer_top()
+    local top_b = lvgl.layer_top()
+    check(top_a:is_valid() and top_b:is_valid(), "layer_top valid")
+    local top_lbl = lvgl.label(top_a, { text = "overlay" })
+    local top_btn = lvgl.button(top_a, { w = 48, h = 24, text = "TopBtn" })
+    local top_btn_clicked = false
+    top_btn:on("clicked", function() top_btn_clicked = true end)
+    local top_tree = lvgl.inspect({ max_nodes = 256 })
+    local top_btn_tgt
+    local top_container_ids = {}
+    for _, n in ipairs(top_tree.nodes) do
+        if n.parent_id == 0 and n.type == "container" then top_container_ids[n.node_id] = true end
+    end
+    for _, n in ipairs(top_tree.nodes) do
+        if top_container_ids[n.parent_id] and n.type == "button" then top_btn_tgt = n.target end
+    end
+    check(top_btn_tgt ~= nil, "layer_top button target found in inspect")
+    check(lvgl.dispatch_event({ target = top_btn_tgt, event = "clicked" }).status == "accepted", "dispatch layer_top button")
+    lvgl.process_events(20)
+    check(top_btn_clicked, "layer_top button callback fired")
+    local prev_scr = lvgl.create_screen()
+    check(prev_scr:load({ type = "move_left", duration = 0 }), "screen load anim move_left")
+    rejects(function() prev_scr:load({ type = "fade_in", duration = 0, auto_del = true }) end, "active screen")
+    rejects(function() scr:load({ type = "bogus" }) end, "invalid")
+    check(scr:load({ type = "fade_in", duration = 0, auto_del = true }), "screen load anim auto_del")
+    lvgl.process_events(20)
+    check(top_lbl:is_valid() and top_btn:is_valid(), "layer_top child survives screen load")
+    top_btn:delete()
+    top_lbl:delete()
+
+    -- Verify extended dispatch_event for form widgets (value_changed / ready with value/text).
+    local form_scr = lvgl.create_screen()
+    local f_sl = lvgl.slider(form_scr, { w = 100, h = 16, min = 0, max = 100, value = 10 })
+    local f_sw = lvgl.switch(form_scr, { checked = false })
+    local f_ta = lvgl.textarea(form_scr, { w = 120, h = 32, one_line = true })
+    local f_got_sl, f_got_sw, f_got_ta = false, false, false
+    f_sl:on("value_changed", function() f_got_sl = true end)
+    f_sw:on("value_changed", function() f_got_sw = true end)
+    f_ta:on("ready", function() f_got_ta = true end)
+    check(form_scr:load(), "load form test screen")
+    local form_tree = lvgl.inspect({ max_nodes = 32 })
+    local sl_tgt, sw_tgt, ta_tgt
+    for _, n in ipairs(form_tree.nodes) do
+        if n.type == "slider" then sl_tgt = n.target end
+        if n.type == "switch" then sw_tgt = n.target end
+        if n.type == "textarea" then ta_tgt = n.target end
+    end
+    check(sl_tgt and sw_tgt and ta_tgt, "form targets found in inspect")
+    check(lvgl.dispatch_event({ target = sl_tgt, event = "value_changed", value = 73 }).status == "accepted", "dispatch slider")
+    check(lvgl.dispatch_event({ target = sw_tgt, event = "value_changed", value = true }).status == "accepted", "dispatch switch")
+    check(lvgl.dispatch_event({ target = ta_tgt, event = "ready", text = "hello-lvgl" }).status == "accepted", "dispatch textarea")
+    lvgl.process_events(20)
+    check_eq(f_sl:get_value(), 73, "dispatch slider value applied")
+    check_eq(f_sw:get_value(), true, "dispatch switch value applied")
+    check_eq(f_ta:get_text(), "hello-lvgl", "dispatch textarea text applied")
+    check(f_got_sl and f_got_sw and f_got_ta, "dispatch form callbacks fired")
+    check(scr:load({ type = "none", duration = 0, auto_del = true }), "restore main screen")
 
     lvgl.label(root, {
         text = "Full test passed",
