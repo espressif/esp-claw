@@ -6,6 +6,7 @@
 
 #include "system_ui_settings.h"
 #include "system_ui_private.h"
+#include "display_service.h"
 
 #include <stdlib.h>
 #include <string.h>
@@ -22,7 +23,7 @@ struct system_ui_settings_change {
     system_ui_theme_change_handle_t theme;
     system_ui_language_t language;
     uint32_t generation;
-    bool theme_changed;
+    char target_theme_id[SYSTEM_UI_THEME_ID_CAPACITY];
 };
 
 static system_ui_language_t parse_language_field(const char *ui_language)
@@ -78,8 +79,9 @@ esp_err_t system_ui_prepare_settings(const void *next, system_ui_settings_change
     }
     change->language = parse_language_field(settings->ui_language);
     change->generation = snap.generation;
-    change->theme_changed = theme_changed;
-    if (theme_changed) {
+    strlcpy(change->target_theme_id, target_id, sizeof(change->target_theme_id));
+    // Skip decoding while an exclusive app owns the display; Home syncs on resume.
+    if (theme_changed && !display_service_has_exclusive_session()) {
         err = system_ui_prepare_home_theme(target_id, &change->theme);
         if (err != ESP_OK) {
             free(change);
@@ -99,7 +101,8 @@ esp_err_t system_ui_finish_settings(system_ui_settings_change_handle_t change, b
     esp_err_t err = ESP_OK;
     if (apply) {
         err = system_ui_runtime_apply_settings(change->generation,
-                                               change->theme_changed ? change->theme : NULL,
+                                               change->theme,
+                                               change->target_theme_id,
                                                change->language);
     }
     if (change->theme) {

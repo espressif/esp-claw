@@ -94,6 +94,7 @@ typedef struct {
     atomic_bool event_task_stop;
     atomic_uint event_senders;
     bool home_reload_pending;
+    char configured_theme_id[SYSTEM_UI_THEME_ID_CAPACITY];
 } system_ui_runtime_t;
 
 static EXT_RAM_BSS_ATTR system_ui_runtime_t s_runtime;
@@ -340,6 +341,7 @@ static esp_err_t start_event_task(void)
 static void state_observer_cb(display_service_state_event_t event, void *user_ctx)
 {
     bool reload_home = false;
+    char sync_theme_id[SYSTEM_UI_THEME_ID_CAPACITY] = {0};
     (void)user_ctx;
 
     if (!s_runtime.started || system_ui_lock() != ESP_OK) {
@@ -349,14 +351,32 @@ static void state_observer_cb(display_service_state_event_t event, void *user_ct
         system_ui_unlock();
         return;
     }
-    if (s_runtime.home_reload_pending && (event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_EXITED ||
-                                          event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_EXITED)) {
+    if (event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_LVGL_EXITED ||
+            event == DISPLAY_SERVICE_STATE_EVENT_EXCLUSIVE_RAW_EXITED) {
+        const char *rendered_id = system_ui_home_theme_info(&s_runtime.home.theme)->id;
+        reload_home = s_runtime.home_reload_pending;
         s_runtime.home_reload_pending = false;
-        reload_home = true;
+        if (s_runtime.configured_theme_id[0] != '\0' && strcmp(s_runtime.configured_theme_id, rendered_id) != 0) {
+            strlcpy(sync_theme_id, s_runtime.configured_theme_id, sizeof(sync_theme_id));
+        } else if (!reload_home) {
+            system_ui_home_sync_visibility_locked(&s_runtime.home);
+        }
     } else {
         system_ui_home_sync_visibility_locked(&s_runtime.home);
     }
     system_ui_unlock();
+    if (sync_theme_id[0] != '\0') {
+        esp_err_t err = system_ui_set_home_theme(sync_theme_id);
+        if (err != ESP_OK) {
+            ESP_LOGW(SYSTEM_UI_TAG, "on-resume theme sync failed (%s): %s", sync_theme_id, esp_err_to_name(err));
+            reload_home = true;
+        } else if (!reload_home && system_ui_lock() == ESP_OK) {
+            if (s_runtime.started) {
+                system_ui_home_sync_visibility_locked(&s_runtime.home);
+            }
+            system_ui_unlock();
+        }
+    }
     if (reload_home) {
         esp_err_t err = system_ui_reload_home();
         if (err != ESP_OK) {
@@ -384,6 +404,7 @@ static void delete_ui_locked(void)
     atomic_store(&s_runtime.scene_state, SYSTEM_UI_SCENE_UNPROBED);
     s_runtime.home.active = false;
     s_runtime.home_reload_pending = false;
+    s_runtime.configured_theme_id[0] = '\0';
     display_service_set_default_screen_locked(NULL);
     system_ui_home_delete_locked(&s_runtime.home);
     system_ui_home_theme_release(&s_runtime.home.theme);
@@ -444,8 +465,11 @@ esp_err_t system_ui_runtime_snapshot_for_settings(system_ui_settings_snapshot_t 
     return ESP_OK;
 }
 
-esp_err_t system_ui_runtime_apply_settings(uint32_t generation, system_ui_theme_change_handle_t theme, system_ui_language_t language)
+esp_err_t system_ui_runtime_apply_settings(uint32_t generation, system_ui_theme_change_handle_t theme,
+                                           const char *target_theme_id, system_ui_language_t language)
 {
+    bool sync_now = false;
+    char sync_id[SYSTEM_UI_THEME_ID_CAPACITY] = {0};
     esp_err_t err = system_ui_lock();
     if (err != ESP_OK) {
         return err;
@@ -457,10 +481,27 @@ esp_err_t system_ui_runtime_apply_settings(uint32_t generation, system_ui_theme_
             err = system_ui_home_commit_theme_locked(&s_runtime.home, &theme->theme);
         }
         if (err == ESP_OK) {
+            if (target_theme_id && target_theme_id[0] != '\0') {
+                strlcpy(s_runtime.configured_theme_id, target_theme_id, sizeof(s_runtime.configured_theme_id));
+            }
             system_ui_home_apply_language_locked(&s_runtime.home, language);
+            // Catch the race where an exclusive session exited between prepare and finish.
+            if (!theme && s_runtime.configured_theme_id[0] != '\0' && !display_service_has_exclusive_session()) {
+                const char *rendered_id = system_ui_home_theme_info(&s_runtime.home.theme)->id;
+                if (strcmp(s_runtime.configured_theme_id, rendered_id) != 0) {
+                    strlcpy(sync_id, s_runtime.configured_theme_id, sizeof(sync_id));
+                    sync_now = true;
+                }
+            }
         }
     }
     system_ui_unlock();
+    if (sync_now) {
+        esp_err_t sync_err = system_ui_set_home_theme(sync_id);
+        if (sync_err != ESP_OK) {
+            ESP_LOGW(SYSTEM_UI_TAG, "catch-up theme sync failed (%s): %s", sync_id, esp_err_to_name(sync_err));
+        }
+    }
     return err;
 }
 
@@ -516,6 +557,9 @@ esp_err_t system_ui_start(const system_ui_config_t *config)
     if (package_error == ESP_OK) {
         const char *initial_theme_id = NULL;
         package_error = system_ui_resolve_theme_id(config ? config->home_theme_id : NULL, scenes, &initial_theme_id);
+        if (initial_theme_id) {
+            strlcpy(s_runtime.configured_theme_id, initial_theme_id, sizeof(s_runtime.configured_theme_id));
+        }
         if (package_error == ESP_OK) {
             package_error = system_ui_home_theme_load(initial_theme_id, width, height, &theme);
         }
@@ -594,6 +638,7 @@ static esp_err_t system_ui_teardown(void)
         s_runtime.started = false;
         atomic_store(&s_runtime.scene_state, SYSTEM_UI_SCENE_UNPROBED);
         s_runtime.home_reload_pending = false;
+        s_runtime.configured_theme_id[0] = '\0';
         s_runtime.request_theme = NULL;
         s_runtime.theme_ctx = NULL;
         system_ui_home_release_detached(&s_runtime.home);
@@ -725,6 +770,10 @@ esp_err_t system_ui_finish_home_theme(system_ui_theme_change_handle_t change, bo
                 err = ESP_ERR_INVALID_STATE;
             } else {
                 err = system_ui_home_commit_theme_locked(&s_runtime.home, &change->theme);
+                if (err == ESP_OK) {
+                    strlcpy(s_runtime.configured_theme_id, system_ui_home_theme_info(&s_runtime.home.theme)->id,
+                            sizeof(s_runtime.configured_theme_id));
+                }
             }
             system_ui_unlock();
         }

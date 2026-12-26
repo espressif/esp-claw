@@ -159,10 +159,16 @@ esp_err_t system_ui_runtime_snapshot_for_settings(system_ui_settings_snapshot_t 
     return ESP_OK;
 }
 
-esp_err_t system_ui_runtime_apply_settings(uint32_t generation, system_ui_theme_change_handle_t theme, system_ui_language_t language)
+static char s_configured_theme_id[SYSTEM_UI_THEME_ID_CAPACITY];
+static int s_apply_calls;
+
+esp_err_t system_ui_runtime_apply_settings(uint32_t generation, system_ui_theme_change_handle_t theme,
+                                           const char *target_theme_id, system_ui_language_t language)
 {
     (void)generation;
     (void)theme;
+    strlcpy(s_configured_theme_id, target_theme_id ? target_theme_id : "", sizeof(s_configured_theme_id));
+    s_apply_calls++;
     system_ui_home_apply_language_locked(&s_home, language);
     return ESP_OK;
 }
@@ -514,6 +520,23 @@ TEST_CASE("default theme resolution and settings validation enforce clock-only b
     TEST_ASSERT_EQUAL(ESP_OK, settings_schema_validate(&system_ui_settings_schema, &settings, &message));
     strlcpy(settings.theme_id, "Bad!", sizeof(settings.theme_id));
     TEST_ASSERT_EQUAL(ESP_ERR_INVALID_ARG, settings_schema_validate(&system_ui_settings_schema, &settings, &message));
+
+    // Verify theme change skips decode during an exclusive display session and records the target for on-resume sync.
+    init_home_fixture(320, 240, true);
+    s_home_test_active = true;
+    s_display_exclusive = true;
+    s_apply_calls = 0;
+    s_configured_theme_id[0] = '\0';
+    system_ui_settings_t cfg = {.theme_id = SYSTEM_UI_THEME_ID_CLOCK, .ui_language = "zh-cn"};
+    system_ui_settings_change_handle_t change = NULL;
+    TEST_ASSERT_EQUAL(ESP_OK, system_ui_prepare_settings(&cfg, &change));
+    TEST_ASSERT_NOT_NULL(change);
+    TEST_ASSERT_EQUAL(ESP_OK, system_ui_finish_settings(change, true));
+    TEST_ASSERT_EQUAL_INT(1, s_apply_calls);
+    TEST_ASSERT_EQUAL_STRING(SYSTEM_UI_THEME_ID_CLOCK, s_configured_theme_id);
+    TEST_ASSERT_EQUAL(SYSTEM_UI_LANGUAGE_ZH_CN, s_home.language);
+    s_display_exclusive = false;
+    s_home_test_active = false;
 }
 
 TEST_CASE("lobster playback and character render bounds stay in surface", "[system_ui]")
