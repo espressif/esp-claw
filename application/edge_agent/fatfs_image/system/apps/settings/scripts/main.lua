@@ -55,13 +55,17 @@ local function round_navigation(parent, app)
     local ctx, t = app.ctx, app.i18n.t
     local m, frame = ctx.M, ctx.frame
     local top = frame.rh // 5
-    local h = (frame.rh - 2 * top - 2 * m.gap) // 3
+    -- Reserve the lower arc for navigation before sizing the three rows.
+    local footer_w = 3 * m.btn_h + 2 * m.gap
+    local footer_y = (frame:bottom_for(footer_w, m.btn_h) or frame.oy + frame.rh - m.btn_h) - m.gap
+    local list_end = math.min(frame.rh - top, footer_y - frame.oy - m.gap)
+    local h = (list_end - top - 2 * m.gap) // 3
     local stride = h + m.gap
     local width = frame.rw * 84 // 100
     local extra = width - m.safe_w
-    lvgl.label(parent, { text = t("app_title"), align = "top_mid", y = top // 3, style = ctx.st.title })
+    lvgl.label(parent, { text = t("app_title"), align = "top_mid", y = frame.oy + top // 3, style = ctx.st.title })
     local list = lvgl.container(parent, {
-        y = top, align = "top_mid", w = width, h = 3 * h + 2 * m.gap,
+        y = frame.oy + top, align = "top_mid", w = width, h = 3 * h + 2 * m.gap,
         style = { pad_row = m.gap }, flex = { flow = "column", cross = "center", track = "center" },
         scroll = { dir = "ver", scrollbar = "off", snap_y = "start" },
     })
@@ -76,7 +80,8 @@ local function round_navigation(parent, app)
         })
         cards[i] = card
     end
-    local hint = lvgl.label(parent, { text = S.ANGLE_DOWN, align = "bottom_mid", y = -top // 3, style = ctx.st.title })
+    W.button(parent, ctx, S.LEFT, app.exit, nil, m.btn_h):set_pos((m.width - footer_w) // 2, footer_y)
+    local hint = lvgl.label(parent, { text = S.ANGLE_DOWN, align = "top_mid", y = footer_y, h = m.btn_h, style = ctx.st.title })
     local function curve()
         local _, y = list:get_scroll()
         for i, card in ipairs(cards) do
@@ -102,7 +107,7 @@ local function navigation(parent, app)
         x = side and 0 or m.x, y = m.y, w = width, h = m.h,
         style = { bg_color = side and c.sidebar or c.bg },
     })
-    W.header(container, ctx, { title = t("app_title"), home = true, w = width })
+    W.header(container, ctx, { title = t("app_title"), home = true, w = width, on_back = app.exit })
     local pad = side and m.gap or m.pad
     local gap = side and m.gap // 2 or 0
     local list = lvgl.container(container, {
@@ -218,6 +223,11 @@ local function run()
         if cat and cat.id == "wifi" and #self.wifi_networks == 0 and not self.worker then self:start_wifi_scan() end
     end
 
+    -- Only the back button on the main page exits; swipes stay within Settings.
+    function app.exit()
+        app.exiting = true
+    end
+
     function app.back()
         if app.modal then app:close_modal()
         elseif not m.split then app:select(nil) end
@@ -283,7 +293,10 @@ local function run()
         if wifi_watch then sources[#sources + 1] = wifi_watch end
         if app.worker then sources[#sources + 1] = app.worker.watch end
         local ready = wait.any(sources)
-        if ready[events] then lvgl.process_events(0, 8) end
+        if ready[events] then
+            lvgl.process_events(0, 8)
+            if app.exiting then return end
+        end
         if wifi_watch and ready[wifi_watch] then
             while wifi_watch:take() do end
             network_changed()

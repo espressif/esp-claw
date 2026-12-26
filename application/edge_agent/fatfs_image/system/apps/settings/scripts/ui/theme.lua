@@ -111,7 +111,7 @@ function M.create(width, height, shape, c)
     }
     local st = {}
     for key, spec in pairs(defs) do st[key] = lvgl.style(spec) end
-    return { frame = frame, M = m, C = c, st = st, font = font, sub_font = sub, title_font = title, motion = motion }
+    return { frame = frame, M = m, C = c, st = st, font = font, sub_font = sub, title_font = title, hero_font = hero, motion = motion }
 end
 
 return M
