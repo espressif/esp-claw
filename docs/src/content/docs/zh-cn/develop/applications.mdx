@@ -1,0 +1,44 @@
+---
+title: 多应用固件形态
+description: 了解仓库中 edge_agent 与 mcp_server_point 两个独立固件应用的职责与构建方式。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw 仓库的 `application/` 目录下包含两个共享底层组件、但面向不同部署形态的 ESP-IDF 固件应用：
+
+| 应用 | 目录 | 定位与包含能力 |
+| --- | --- | --- |
+| **`edge_agent`**（主力应用） | <LinkToSource relativePath="application/edge_agent/" /> | 完整的边缘 AI Agent 固件：Rust Agent Core、Web 控制台、IM 网关、Event Router、调度器、System UI、Skill/App 注册表与完整硬件 Lua 模块 |
+| **`mcp_server_point`**（轻量 MCP 节点） | <LinkToSource relativePath="application/mcp_server_point/" /> | 纯网络 MCP 服务端节点：无 Agent、无 IM/调度器/System UI，仅暴露 6 个显式 MCP 工具用于运行设备上的 Lua 脚本 |
+
+## `mcp_server_point` 架构与导出工具
+
+`mcp_server_point` 直接在 <LinkToSource relativePath="application/mcp_server_point/main/main.c" /> 中装配对象：一个仅含 `thread`、`json`、`storage`、`runtime` 与 `mcp_server` 模块的 Lua Runtime、mDNS 发现以及原生 MCP 服务，不包含通用能力注册表或板载外设自动初始化。
+
+其默认注册的 6 个应用级 MCP 导出接口如下（属性均为字符串，`args` 为 JSON 文本，相对路径解析在 DATA `scripts/` 下）：
+
+| 导出工具名 | 字符串参数 |
+| --- | --- |
+| `lua.run_script` | `path`、`args`、`timeout_ms` |
+| `lua.run_script_async` | `path`、`args`、`timeout_ms`、`name`、`exclusive`、`replace` |
+| `lua.list_async_jobs` | `status` |
+| `lua.get_async_job` | `job_id` 或 `name` |
+| `lua.stop_async_job` | `job_id` 或 `name`、`wait_ms` |
+| `lua.stop_all_async_jobs` | `exclusive`、`wait_ms` |
+
+- 异步任务最长继承请求截止时间 **120 秒**（`timeout_ms = "0"` 无法突破父请求期限）；异步返回成功仅表示已被受理，停止操作采用协作式取消。
+- 分区挂载同样遵循只读 `/system` 与可写 DATA，挂载失败不会自动格式化 DATA；升级分区布局前需提前备份 DATA 与 NVS。
+
+## 编译 `mcp_server_point`
+
+复用 `edge_agent/boards/` 下的板级定义即可编译：
+
+```bash
+. "$IDF_PATH/export.sh"
+cd application/mcp_server_point
+idf.py bmgr -c ../edge_agent/boards -b esp32_S3_DevKitC_1
+idf.py build
+```
+
+可通过 `idf.py menuconfig` 配置 Wi‑Fi、MCP 传输与需额外开启的 Lua 模块。

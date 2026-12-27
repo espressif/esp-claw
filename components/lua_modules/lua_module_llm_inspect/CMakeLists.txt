@@ -1,0 +1,14 @@
+idf_component_register(
+    SRCS
+        "src/llm_inspect.c"
+        "src/llm_inspect_http.c"
+        "src/llm_inspect_media.c"
+        "src/llm_inspect_providers.c"
+        "src/llm_inspect_runtime.c"
+    INCLUDE_DIRS
+        "src"
+    REQUIRES
+        claw_lua_runtime
+        esp_http_client
+        mbedtls
+)

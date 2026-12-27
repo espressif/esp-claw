@@ -1,0 +1,22 @@
+idf_component_register(
+    SRCS
+        "src/canvas2d.c"
+        "src/canvas2d_blend.c"
+        "src/canvas2d_gradient.c"
+        "src/canvas2d_image.c"
+        "src/canvas2d_mesh.c"
+        "src/canvas2d_outline.c"
+        "src/canvas2d_path.c"
+        "src/canvas2d_raster.c"
+        "src/canvas2d_shadow.c"
+        "src/canvas2d_shapes.c"
+        "src/canvas2d_text.c"
+        "src/canvas2d_ttf.c"
+    INCLUDE_DIRS
+        "include"
+    PRIV_INCLUDE_DIRS
+        "src"
+        "third_party/stb"
+    PRIV_REQUIRES
+        esp_painter
+)

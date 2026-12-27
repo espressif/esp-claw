@@ -1,0 +1,2 @@
+# IDF VFS does not intercept stdio on linux, so tests use the host file system directly.
+CONFIG_VFS_SUPPORT_IO=n

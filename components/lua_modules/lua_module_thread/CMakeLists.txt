@@ -3,8 +3,10 @@ idf_component_register(
         "src/lua_module_thread.c"
         "src/thread_sync.c"
         "src/thread_job.c"
+        "src/thread_ipc.c"
+        "src/thread_benchmark.c"
     INCLUDE_DIRS
         "src"
     REQUIRES
-        cap_lua
+        claw_lua_runtime
 )

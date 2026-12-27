@@ -60,7 +60,7 @@ devices:
           mirror_x: false
           mirror_y: true
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: [0x2A]
 
   - name: camera
@@ -85,7 +85,7 @@ devices:
           clk_cfg: LEDC_AUTO_CLK
           channel: 0
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         frequency: 100000
 
   - name: audio_dac
@@ -95,10 +95,10 @@ devices:
     config:
       dac_enabled: true
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
         tx_aux_out_io: 10
         tx_aux_out_invert: true
-      - name: gpio_pa_control
+      - pa_name: gpio_pa_control
         gain: 6
         active_level: 1
 

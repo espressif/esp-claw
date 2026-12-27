@@ -1,0 +1,13 @@
+dependencies:
+  lua_module_camera:
+    path: ../../..
+  lua_module_image:
+    path: ../../../../lua_module_image
+  lua_module_runtime:
+    path: ../../../../lua_module_runtime
+  lua_module_storage:
+    path: ../../../../lua_module_storage
+  lua_module_thread:
+    path: ../../../../lua_module_thread
+  lua_module_time:
+    path: ../../../../lua_module_time

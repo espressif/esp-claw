@@ -1,0 +1,103 @@
+---
+title: 面包板 DIY 组装（可选）
+description: 准备物料并组装基于 ESP32-S3-DevKitC-1 的面包板形态 ESP-Claw。
+---
+
+import { Steps } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+
+import ESP32S3DevKitC1Png from "@/assets/images/esp32-s3-devkitc-1-v1.1-isometric.png?url";
+import ESP32S3DevKitC1WebP from "@/assets/images/esp32-s3-devkitc-1-v1.1-isometric.webp?url";
+import BreadboardPng from "@/assets/images/breadboard-400.png?url";
+import BreadboardWebP from "@/assets/images/breadboard-400.webp?url";
+import Ws2812Png from "@/assets/images/ws2812.png?url";
+import Ws2812WebP from "@/assets/images/ws2812.webp?url";
+import ClawBreadboardPng from "@/assets/images/claw-breadboard.png?url";
+import ClawBreadboardWebP from "@/assets/images/claw-breadboard.webp?url";
+
+面包板形态的 ESP-Claw 需要一块满足规格的 ESP32-S3 开发板、一块或更多面包板，以及按需选配的扩展外设。若你使用已有成品开发板，可直接跳过本页前往 [在线烧录与配网](@lang/get-started/flash-and-setup)。
+
+## 必选物料
+
+### ESP32-S3 开发板
+
+ESP32-S3 具有 `N8R8`、`N4R2` 等多种子型号，其中 `N` 表示 Flash 容量，`R` 表示 PSRAM 容量。运行 ESP-Claw 需要 **至少 8 MB Flash 和 8 MB PSRAM**。
+
+<picture>
+    <source srcset={ESP32S3DevKitC1WebP} type="image/webp" />
+    <img src={ESP32S3DevKitC1Png} alt="ESP32-S3-DevKitC-1" width="50%" style="display: block; margin: 0 auto;" />
+</picture>
+
+**推荐使用乐鑫官方 ESP32-S3-DevKitC-1 开发板**（推荐型号 `1-N8R8`，不推荐带 `U` 后缀的型号）：
+
+<LinkCard title="乐鑫提供的样品购买渠道" href="https://www.espressif.com/zh-hans/contact-us/get-samples" description="从乐鑫提供的样品购买渠道购买 ESP32-S3-DevKitC-1 开发板" />
+<LinkCard title="乐鑫官方淘宝店 ESP32-S3-DevKitC-1 开发板" href="https://item.taobao.com/item.htm?id=653155344338" description="请选择：1-N8R8，不推荐选择带 U 字样的型号" />
+
+### 面包板与线材
+
+<picture>
+    <source srcset={BreadboardWebP} type="image/webp" />
+    <img src={BreadboardPng} alt="面包板" width="50%" style="display: block; margin: 0 auto;" />
+</picture>
+
+- **面包板**：准备 400 孔或更多孔位的面包板；如需接入较多外设，建议准备多块面包板拼接。
+- **导线和杜邦线**：准备足够数量的面包板跳线与杜邦线。
+
+## 可选扩展外设
+
+### 屏幕（ST7789 SPI）
+
+在线烧录固件默认支持一款 2.0 寸 ST7789 240x320 SPI 彩屏；选择其他型号屏幕通常需要自行完成软件适配。
+
+<LinkCard title="2.0 寸 TFT 液晶 ST7789 240x320 SPI 彩屏" href="https://item.taobao.com/item.htm?id=851909895424" description="请选择：2.0 寸-8 针蓝板模块、焊针" />
+
+### USB 摄像头、麦克风与扬声器
+
+ESP-Claw 支持 USB-UVC 摄像头与 USB-UAC 麦克风/扬声器。选择 ESP32-S3 时，USB 摄像头需满足 [USB Stream 用户指南](https://docs.espressif.com/projects/esp-iot-solution/zh_CN/latest/usb/usb_host/usb_stream.html#id1) 中的要求。
+
+<LinkCard title="乐鑫官方淘宝店 USB 摄像头" href="https://item.taobao.com/item.htm?id=848914354287" description="该摄像头符合 USB Stream 要求，并预留了咪头与扬声器接口" />
+
+如选购上述乐鑫 USB 摄像头样品，建议同时准备 MX1.25 4pin 单头端子线（公头）用于接入面包板，以及 MX1.25 2pin 端子的咪头与扬声器。
+
+### WS2812 灯带/灯环与舵机
+
+<picture>
+    <source srcset={Ws2812WebP} type="image/webp" />
+    <img src={Ws2812Png} alt="WS2812" width="30%" style="display: block; margin: 0 auto;" />
+</picture>
+
+- **WS2812 灯带/灯环**：除开发板自带的一颗 WS2812 灯珠外，可外接灯环（如[演示同款](https://detail.tmall.com/item.htm?id=994762490273&skuId=6139364670619)）；受 USB 供电能力限制，请勿接入过长灯带。
+- **舵机**：市售常见 5V 舵机均可使用（如[这一款](https://item.taobao.com/item.htm?id=1016474722460)）。
+
+## 接线组装步骤
+
+<picture>
+    <source srcset={ClawBreadboardWebP} type="image/webp" />
+    <img src={ClawBreadboardPng} alt="ESP-Claw Breadboard" style="display: block; margin: 0 auto;" />
+</picture>
+
+<Steps>
+
+1. **安装开发板**
+
+   将 ESP32-S3-DevKitC-1 安装在面包板中央，左右各留出一列空位以便插接外设排线。
+
+2. **接入屏幕（可选）**
+
+   按上图所示接入 ST7789 屏幕，注意屏幕供电应接入 **3V3** 引脚。
+
+3. **接入 USB 摄像头与音频（可选）**
+
+   ESP32-S3 的 **GPIO20**、**GPIO19** 分别连接 USB 的 `D+`、`D-`，供电从 **5V** 引脚引出。若使用乐鑫 USB 摄像头样品，靠近 USB 口一侧的 2pin 接口接扬声器，另一侧 2pin 接口接咪头。
+
+4. **接入 WS2812 灯带/灯环（可选）**
+
+   供电接 **5V** 引脚，`DATA IN` 引脚连接 **GPIO14**。
+
+5. **接入舵机（可选）**
+
+   供电接 **5V** 引脚，PWM 信号线连接 **GPIO47**。
+
+</Steps>
+
+<LinkCard title="下一步：在线烧录与配网" href="@lang/get-started/flash-and-setup" description="硬件组装完成后，使用浏览器为开发板烧录 ESP-Claw 固件" />

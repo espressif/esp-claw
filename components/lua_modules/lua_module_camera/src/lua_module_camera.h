@@ -3,7 +3,11 @@
  *
  * SPDX-License-Identifier: Apache-2.0
  */
+
 #pragma once
+
+#include "claw_lua_module.h"
+#include "claw_lua_module_registry.h"
 
 #include "esp_err.h"
 #include "lua.h"
@@ -12,8 +16,30 @@
 extern "C" {
 #endif
 
+/**
+ * @brief Open the camera Lua module
+ *
+ * @param[in] L  Lua state
+ *
+ * @return Number of Lua return values pushed onto the stack (1, the module table)
+ */
 int luaopen_camera(lua_State *L);
-esp_err_t lua_module_camera_register(void);
+
+/**
+ * @brief Register the camera module with the Lua runtime
+ *
+ * @param[in] runtime  Lua runtime handle
+ *
+ * @return
+ *       - ESP_OK  On success
+ *       - Others  Error from claw_lua_runtime_register_module()
+ */
+esp_err_t lua_module_camera_register(claw_lua_runtime_handle_t runtime);
+
+/**
+ * @brief Lua module descriptor for the camera module
+ */
+extern const claw_lua_module_desc_t lua_module_camera_desc;
 
 #ifdef __cplusplus
 }

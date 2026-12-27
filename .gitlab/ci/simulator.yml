@@ -52,7 +52,7 @@ deploy_simulator_pages:
         DEPLOY_BRANCH: master
     - if: '$CI_PIPELINE_SOURCE == "merge_request_event"'
       changes:
-        - "components/claw_capabilities/cap_lua/**/*"
+        - "components/runtime/claw_lua_runtime/**/*"
         - "components/lua_modules/**/*"
         - "pages/simulator/**/*"
         - "tools/lua_lvgl_web_sim/**/*"

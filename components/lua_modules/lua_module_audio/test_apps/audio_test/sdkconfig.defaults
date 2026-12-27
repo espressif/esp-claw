@@ -1,0 +1,2 @@
+# Compile the production mixer and capture hubs; the test replaces only the board codec lookup.
+CONFIG_ESP_BOARD_DEV_AUDIO_CODEC_SUPPORT=y

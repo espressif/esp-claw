@@ -8,74 +8,164 @@
 #define LINE_STACK_POINTS 16
 #define LINE_MAX_POINTS 1024
 
-static lv_point_precise_t *read_points(lua_State *L, int index, lv_point_precise_t *small, uint32_t *count)
+typedef struct {
+    lv_point_precise_t *points;
+    uint32_t count;
+} lua_lvgl_line_ext_t;
+
+static void line_ext_free(void *ext)
+{
+    lua_lvgl_line_ext_t *line = (lua_lvgl_line_ext_t *)ext;
+
+    if (!line) {
+        return;
+    }
+    free(line->points);
+    line->points = NULL;
+    free(line);
+}
+
+static bool read_points_safe(lua_State *L, int index, lv_point_precise_t **out_points, uint32_t *out_count,
+                             char *err, size_t err_sz)
 {
     index = lua_absindex(L, index);
-    luaL_checktype(L, index, LUA_TTABLE);
+    *out_points = NULL;
+    *out_count = 0;
+    if (!lua_istable(L, index)) {
+        snprintf(err, err_sz, "line points must be a table");
+        return false;
+    }
     size_t n = lua_rawlen(L, index);
-    luaL_argcheck(L, n >= 2 && n <= LINE_MAX_POINTS, index, "line requires 2 to 1024 points");
-    /* Larger temporary arrays belong to Lua, so argument errors cannot leak them. */
-    lv_point_precise_t *points = n <= LINE_STACK_POINTS ? small : lua_newuserdatauv(L, n * sizeof(*points), 0);
+    if (n < 2 || n > LINE_MAX_POINTS) {
+        snprintf(err, err_sz, "line requires 2 to 1024 points");
+        return false;
+    }
+    lv_point_precise_t *points = malloc(n * sizeof(*points));
+    if (!points) {
+        snprintf(err, err_sz, "lvgl line points allocation failed");
+        return false;
+    }
     for (size_t i = 0; i < n; i++) {
         lua_rawgeti(L, index, (lua_Integer)i + 1);
-        luaL_checktype(L, -1, LUA_TTABLE);
+        if (!lua_istable(L, -1)) {
+            lua_pop(L, 1);
+            free(points);
+            snprintf(err, err_sz, "line point %zu must be {x, y}", i + 1);
+            return false;
+        }
         lua_pushliteral(L, "x");
         lua_rawget(L, -2);
-        lua_Integer x = luaL_optinteger(L, -1, 0);
+        lua_Integer x = 0;
+        if (!lua_isnil(L, -1)) {
+            if (!lua_isinteger(L, -1)) {
+                lua_pop(L, 2);
+                free(points);
+                snprintf(err, err_sz, "line x must be an integer");
+                return false;
+            }
+            x = lua_tointeger(L, -1);
+        }
         lua_pop(L, 1);
         lua_pushliteral(L, "y");
         lua_rawget(L, -2);
-        lua_Integer y = luaL_optinteger(L, -1, 0);
+        lua_Integer y = 0;
+        if (!lua_isnil(L, -1)) {
+            if (!lua_isinteger(L, -1)) {
+                lua_pop(L, 2);
+                free(points);
+                snprintf(err, err_sz, "line y must be an integer");
+                return false;
+            }
+            y = lua_tointeger(L, -1);
+        }
         lua_pop(L, 2);
-        luaL_argcheck(L, x >= INT16_MIN && x <= INT16_MAX && y >= INT16_MIN && y <= INT16_MAX, index, "line coordinate out of range");
+        if (x < INT16_MIN || x > INT16_MAX || y < INT16_MIN || y > INT16_MAX) {
+            free(points);
+            snprintf(err, err_sz, "line coordinate out of range");
+            return false;
+        }
         points[i].x = (int32_t)x;
         points[i].y = (int32_t)y;
     }
-    *count = (uint32_t)n;
-    return points;
+    *out_points = points;
+    *out_count = (uint32_t)n;
+    return true;
 }
 
-lv_point_precise_t *lua_lvgl_build_line_points(lua_State *L, int opts_index, uint32_t *out_count)
+bool lua_lvgl_build_line_points_safe(lua_State *L, int opts_index, lv_point_precise_t **out_points, uint32_t *out_count,
+                                     char *err, size_t err_sz)
 {
-    int top = lua_gettop(L);
-    lv_point_precise_t small[LINE_STACK_POINTS];
     lua_getfield(L, opts_index, "points");
-    lv_point_precise_t *source = read_points(L, -1, small, out_count);
-    size_t size = *out_count * sizeof(*source);
-    lv_point_precise_t *points = malloc(size);
-    if (!points) {
-        ESP_LOGE("lua_lvgl", "Line allocation failed (%zu bytes)", size);
-        luaL_error(L, "lvgl line points allocation failed");
+    bool ok = read_points_safe(L, -1, out_points, out_count, err, err_sz);
+    lua_pop(L, 1);
+    return ok;
+}
+
+void *lua_lvgl_line_create_ext(lv_point_precise_t *points, uint32_t count, lua_lvgl_ext_free_fn *out_free)
+{
+    lua_lvgl_line_ext_t *line = (lua_lvgl_line_ext_t *)calloc(1, sizeof(*line));
+
+    if (!line) {
+        return NULL;
     }
-    memcpy(points, source, size);
-    lua_settop(L, top);
-    return points;
+    line->points = points;
+    line->count = count;
+    *out_free = line_ext_free;
+    return line;
 }
 
 int lua_lvgl_line_set_points(lua_State *L)
 {
     lua_lvgl_obj_ud_t *ud = lua_lvgl_check_ud(L, 1);
-    lv_point_precise_t small[LINE_STACK_POINTS];
-    uint32_t count;
-    lv_point_precise_t *source = read_points(L, 2, small, &count);
-    lv_obj_t *obj = lua_lvgl_lock_widget(L, ud, LUA_LVGL_OBJ_LINE);
-    lua_lvgl_obj_record_t *record = ud->record;
-    lv_point_precise_t *points = record->line_points;
-    size_t size = count * sizeof(*points);
-    if (count != record->line_point_count) points = malloc(size);
-    if (!points) {
-        lua_lvgl_unlock();
-        ESP_LOGE("lua_lvgl", "Line allocation failed (%zu bytes)", size);
-        return luaL_error(L, "lvgl line points allocation failed");
+    lv_point_precise_t *new_points = NULL;
+    uint32_t count = 0;
+    char err_buf[160] = {0};
+
+    if (!read_points_safe(L, 2, &new_points, &count, err_buf, sizeof(err_buf))) {
+        return luaL_error(L, "%s", err_buf);
     }
-    /* Invalidate the old extent before changing the borrowed point array. */
+    lua_lvgl_line_ext_t *new_ext = (lua_lvgl_line_ext_t *)calloc(1, sizeof(*new_ext));
+    if (!new_ext) {
+        free(new_points);
+        return luaL_error(L, "lvgl line ext allocation failed");
+    }
+
+    esp_err_t err = lua_lvgl_lock(L);
+    if (err != ESP_OK) {
+        free(new_ext);
+        free(new_points);
+        return lua_lvgl_error_esp(L, "lock", err);
+    }
+    lua_lvgl_obj_type_t type;
+    const char *obj_error = NULL;
+    lv_obj_t *obj = lua_lvgl_validate_ud_locked(ud, &type, &obj_error);
+    if (!obj || type != LUA_LVGL_OBJ_LINE) {
+        lua_lvgl_unlock(L);
+        free(new_ext);
+        free(new_points);
+        return luaL_error(L, "%s", obj ? "lvgl widget type mismatch" : obj_error);
+    }
+
+    lua_lvgl_line_ext_t *line = (lua_lvgl_line_ext_t *)ud->record->ext;
     lv_obj_invalidate(obj);
-    memcpy(points, source, size);
-    lv_line_set_points(obj, points, count);
-    if (points != record->line_points) free(record->line_points);
-    record->line_points = points;
-    record->line_point_count = count;
-    lua_lvgl_unlock();
+    if (line && line->count == count && line->points) {
+        memcpy(line->points, new_points, (size_t)count * sizeof(*new_points));
+        free(new_points);
+        free(new_ext);
+        lv_line_set_points(obj, line->points, count);
+    } else if (line) {
+        lv_line_set_points(obj, new_points, count);
+        free(line->points);
+        line->points = new_points;
+        line->count = count;
+        free(new_ext);
+    } else {
+        new_ext->points = new_points;
+        new_ext->count = count;
+        lv_line_set_points(obj, new_points, count);
+        lua_lvgl_record_set_ext(ud->record, new_ext, line_ext_free);
+    }
+    lua_lvgl_unlock(L);
     lua_pushboolean(L, 1);
     return 1;
 }

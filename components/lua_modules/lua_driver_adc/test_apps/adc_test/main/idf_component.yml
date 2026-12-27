@@ -1,0 +1,5 @@
+dependencies:
+  lua_driver_adc:
+    path: ../../..
+  lua_module_time:
+    path: ../../../../lua_module_time

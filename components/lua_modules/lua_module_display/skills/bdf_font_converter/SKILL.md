@@ -3,8 +3,9 @@
   "name": "bdf_font_converter",
   "description": "Convert a Unicode BDF bitmap font in writable storage to the DFN1 format used by the display module.",
   "metadata": {
-    "cap_groups": ["cap_lua"],
-    "peripherals": ["display"]
+    "peripherals": [
+      "display"
+    ]
   }
 }
 ---
@@ -13,7 +14,7 @@
 
 Use this skill when the user wants to create a display font from BDF source. The input and output paths are relative to the writable DATA root.
 
-Run `{CUR_SKILL_DIR}/scripts/bdf_to_dfn.lua` once with `lua_run_script`:
+Run `{CUR_SKILL_DIR}/scripts/bdf_to_dfn.lua` once with `lua_exec`:
 
 ```json
 {

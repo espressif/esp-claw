@@ -1,0 +1,54 @@
+---
+title: 支持的芯片与开发板矩阵
+description: ESP-Claw 支持的乐鑫芯片系列、板级定义清单与 ESP-Mosaico 硬件规格参考。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+## 支持的芯片系列
+
+ESP-Claw 最低要求 **8 MB Flash 与 8 MB PSRAM**：
+
+| 芯片系列 | Wi‑Fi 频段支持 | 说明 |
+| --- | --- | --- |
+| **ESP32-S3** | 2.4 GHz | 主力支持芯片，适配面最广 |
+| **ESP32-P4** | 视板载无线协处理器 | 适合大屏与视觉类开发板 |
+| **ESP32-C5** | 2.4 GHz / 5 GHz | 支持双频 Wi‑Fi |
+| **ESP32-S31** | 2.4 GHz | 如 ESP-Mosaico、Korvo-1 等开发板 |
+
+## 已适配的开发板清单
+
+所有板级配置源码位于 <LinkToSource relativePath="application/edge_agent/boards/" />，可通过 `idf.py bmgr -c ./boards -b <board_name>` 选择。
+
+| 厂商 / 组织 | 开发板标识符（`-b`） | 目标芯片 |
+| --- | --- | --- |
+| **Espressif** | `esp32_S3_DevKitC_1`、`esp32_S3_DevKitC_1_breadboard`、`esp32_S3_DevKitC_1_N32R16V_breadboard`、`esp_box_3`、`esp_sparkbot`、`esp_vocat_board_v1_2` | ESP32-S3 |
+| **Espressif** | `esp32_p4_eye`、`esp32_p4_function_ev` | ESP32-P4 |
+| **Espressif** | `esp_Ditto`、`esp_SensairShuttle` | ESP32-C5 |
+| **Espressif** | `esp_mosaico`、`esp32_s31_korvo1` | ESP32-S31 |
+| **M5Stack** | `m5stack_cores3`、`m5stack_sticks3` | ESP32-S3 |
+| **M5Stack** | `m5stack_tab5` | ESP32-P4 |
+| **DFRobot** | `dfrobot_ai_camera`、`dfrobot_firebeetle_2_ESP32_S3`、`dfrobot_k10`、`dfrobot_romeo_ESP32_S3` | ESP32-S3 |
+| **DFRobot** | `dfrobot_firebeetle_2_ESP32_P4_for_camera` | ESP32-P4 |
+| **DFRobot** | `dfrobot_firebeetle_2_ESP32_C5_for_display` | ESP32-C5 |
+| **Waveshare** | `waveshare_ESP32_S3_RLCD_4_2`、`waveshare_ESP32_S3_Touch_AMOLED_2_16`、`waveshare_esp32_s3_geek`、`waveshare_esp32_s3_zero_n8r8` | ESP32-S3 |
+| **Waveshare** | `waveshare_esp32_p4_nano` | ESP32-P4 |
+| **LILYGO** | `lilygo_t_display_s3` | ESP32-S3 |
+| **LILYGO** | `lilygo_t_display_p4_v1` | ESP32-P4 |
+| **Seeed Studio** | `xiao_esp32s3_sense` | ESP32-S3 |
+| **立创开发板 (LCEDA)** | `eda_ai_gamebox`、`eda_robot_pro`、`eda_super_bear`、`eda_tv_pro` | ESP32-S3 |
+| **Movecall** | `movecall_cuican_esp32s3`、`movecall_moji_esp32s3` | ESP32-S3 |
+| **Movecall** | `movecall_moji2_esp32c5` | ESP32-C5 |
+| **Nologo.Tech** | `xingzhi_395` | ESP32-P4 |
+| **Cloudzao** | `metalio_claw_4` | ESP32-P4 |
+| **Rockbase IoT** | `nm_cyd_c5` | ESP32-C5 |
+| **Community** | `anyboard` | ESP32-S3 |
+
+## ESP-Mosaico 硬件摘要
+
+ESP-Mosaico（ESP32-S31，硬件 v1.0 / v1.1 / v1.2）的详细引脚、传感器总线与扩展槽规范见 <LinkToSource relativePath="application/edge_agent/boards/espressif/esp_mosaico/README.md" />：
+
+- **板载硬件**：CO5300 480×480 QSPI 屏、CST9217 电容触控、ES8311 音频编解码、BMI270 六轴 IMU、2×BMM150 磁力计、BQ27220 电量计、SPI NAND Flash、AI/BOOT 按键、振动马达及双热插拔扩展槽（左侧扩展槽支持摄像头模组）。
+- **分区规格**：应用分区 `6.75 MiB`、SYSTEM 分区 `3.25 MiB`、DATA 分区 `4032 KiB`。升级与分区迁移步骤见 [固件升级、备份与迁移](@lang/guides/upgrade-and-backup)。
+
+如需添加其他开发板，请参考 [适配新开发板](@lang/develop/porting-new-board)。

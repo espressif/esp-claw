@@ -1,0 +1,102 @@
+---
+title: Automation & Schedules
+description: Build local and hybrid automations with Event Router rules, custom events, and the persistent Scheduler.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { Code } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
+
+ESP-Claw routes inbound IM messages, scheduled ticks, Wi‑Fi transitions, and custom triggers through the **Event Router**. Matched shortcut rules run local Lua scripts in milliseconds without waking an LLM; unmatched chat messages flow to the Agent and back out to IM.
+
+## Rules File and Default Behavior
+
+Rules live in DATA `router_rules/router_rules.json` as an ordered JSON array. If missing on boot, firmware copies the recovery seed from <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" />; if corrupt on boot, the file is moved to `router_rules.json.corrupt` and replaced by the seed, while `router --reload` rejects invalid files and keeps active rules intact.
+
+Default rules handle `/session` commands (via `/system/router_scripts/im_session_command.lua`), forward normal IM messages to `agent_input`, and send completed Agent replies (`source="agent"`, `event_type="out_message"`) via `im_send`.
+
+```json
+{
+  "id": "agent_out_message",
+  "enabled": true,
+  "consume_on_match": true,
+  "match": { "source": "agent", "event_type": "out_message" },
+  "actions": [{ "type": "im_send", "input": { "message": "{{event.text}}" } }]
+}
+```
+
+## Writing Matchers and Actions
+
+### Rule Fields and Matching
+
+- **Required**: `id` and a non-empty `actions` array.
+- **Optional**: `description`, `enabled` (default `true`), `consume_on_match` (default `false`; stops evaluation after this rule when `true`), `ack` (diagnostic label only, does not send messages), `vars`, `match`.
+- **Match keys**: `event_type`, `event_key`, `source`, `channel`, `chat_id`, `content_type`, `text`, `text_match_rule`. Missing or empty values act as wildcards; for message events `event_key` is `text`, otherwise `message_id` or `event_id`.
+- **Text modes**: `exact` (default) or `prefix` (skips leading ASCII whitespace, requires whitespace or end-of-string after prefix, and exposes trimmed remainder via `{{match.remainder}}`—so `/session` never matches `/sessionnew`).
+
+### Supported Actions
+
+| Action `type` | Input & Behavior |
+| --- | --- |
+| `agent_input` | `{text, session_id?, request_id?}`; uses host context by default and completes on Rust actor admission |
+| `im_send` | `{message, channel?, chat_id?, message_id?, event_type?, link_url?, link_label?}` |
+| `run_script` | `{path, args?, timeout_ms?}`; executes a Lua script (`timeout_ms` positive, max 30 s) |
+| `emit_event` | Typed event requiring `source` and `event_type` |
+| `drop` | No input; stops processing this event immediately |
+
+- Actions run sequentially and stop on the first error unless `"fail_open": true` is set.
+- Templates can access `event.*`, `vars.*`, `rule.id`, `match.text`, `match.rule`, and `match.remainder`. Whole-value placeholders (e.g., `"{{event.payload}}"`) preserve JSON types; embedded text accepts scalars only.
+
+## Managing Rules & Publishing Events from Lua
+
+### CRUD & Atomic Updates
+
+```lua
+local router = require("router")
+return router.list()
+```
+
+Available functions include `list`, `get`, `add`, `insert_before(rule, before_rule_id)`, `update`, `remove`, `reload`, `snapshot` / `replace` (revision-checked atomic swap), and `result(event_id)`. Saved changes persist immediately.
+
+### Publishing Custom Events
+
+```lua
+local receipt, err = require("event_publisher").publish({
+  source = "sensor",
+  event_type = "sample",
+  message_id = "temperature",
+  payload = { celsius = 23.5 },
+})
+if not receipt then return nil, err end
+return receipt -- { status = "accepted", event_id = ... }
+```
+
+- Firmware also emits `source="wifi", event_type="connected"` (`{ssid, ip}`) and `event_type="disconnected"` (`{reason}`) with `event_key="sta"`.
+- The Agent bridge emits `agent_stage` (completed tool calls) and `agent_event` (lifecycle/usage), which custom rules can observe.
+
+## Scheduled Tasks (Scheduler)
+
+`require("scheduler")` manages persistent schedules stored in DATA `scheduler/schedules.json` (with run checkpoints in NVS) that emit `source="scheduler"` events into the Router:
+
+```lua
+return require("scheduler").add({
+  id = "heartbeat",
+  kind = "interval",
+  interval_ms = 60000,
+  event_type = "schedule",
+  text = "Check sensors",
+  max_runs = 10,
+})
+```
+
+- **Schedule kinds**: `once` (epoch ms), `interval` (periodic ms), and 5-field `cron` (lists `0,30`, steps `*/15`, ranges `9-17/2`, weekday/month abbreviations `mon-fri`, and `@daily`/`@hourly` macros evaluated in local device timezone).
+- Missed ticks after reboot are skipped rather than replayed; runs with uncertain outcomes record an error until explicitly re-triggered or updated.
+
+<Aside type="tip">
+  Use serial commands `router --rules`, `router --last`, `router --emit-message`, and `router --emit-trigger` to test rules directly (see [Console CLI](@lang/reference/console-cli)). For queue limits and context isolation, see [Event Router Architecture](@lang/develop/architecture/event-router).
+</Aside>
+
+## Router Rules JSON Schema
+
+<Code code={RouterRulesSchema} lang="json" />

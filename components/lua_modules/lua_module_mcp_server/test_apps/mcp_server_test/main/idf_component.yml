@@ -1,0 +1,8 @@
+dependencies:
+  lua_module_mcp_server:
+    path: ../../..
+  lua_module_runtime:
+    path: ../../../../lua_module_runtime
+  lua_module_thread:
+    path: ../../../../lua_module_thread
+  espressif/mdns: "^1.10.1"

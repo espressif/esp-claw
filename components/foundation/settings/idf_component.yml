@@ -1,0 +1,4 @@
+dependencies:
+  espressif/cjson: ^1.7.19
+  claw_utils:
+    path: ../claw_utils

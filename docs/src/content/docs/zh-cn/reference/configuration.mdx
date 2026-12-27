@@ -1,0 +1,130 @@
+---
+title: 配置项、HTTP API 与 Kconfig
+description: 编译期默认值、NVS 持久化优先级、组件热生效方式、/api/config 协议与 Kconfig 选项参考。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw `edge_agent` 使用 `menuconfig`（`sdkconfig`）提供编译期默认值，并在 NVS 的 `app` 命名空间持久化运行时修改。读取优先级为：**NVS 组件记录 → 编译默认值**（每个组件以完整记录存储，包含格式版本与修订号）。协调实现位于 <LinkToSource relativePath="application/edge_agent/components/app_config/app_config.c" />。
+
+<Aside title="优先级与状态说明">
+  **保存配置（saved）与生效配置（active）分别报告；待重启或热更新失败时，两者可能不同。**
+
+  旧固件的独立键格式不会自动读取或删除；回退旧固件前需恢复兼容的 NVS 备份。
+</Aside>
+
+<LinkCard href="@lang/guides/web-console" title="Web 控制台" description="通过浏览器图形界面查看状态与修改运行配置" />
+
+## 原生服务与配置格式
+
+各 IM 渠道使用独立的 `telegram_enabled`、`qq_enabled`、`feishu_enabled`、`wechat_enabled` 开关并在运行中生效。Lua 模块由编译期 Kconfig 决定，固件内编译的模块在启动时全部注册，Web 端不提供模块开关。
+
+## 组件配置与生效方式
+
+各组件的字段、默认值、容量与校验规则由组件定义，目录位于 <LinkToSource relativePath="application/edge_agent/components/app_config/app_config_catalog.c" />：
+
+| 配置域 | 生效方式 |
+| --- | --- |
+| `wifi` | 首次配置 STA 时先保存再连接。驱动失败、连接断开或 20 秒内未获得 IP 时，设备会在 10 秒后重试。更换网络时保留原热点，获取 IP 后保存新凭据，20 秒内未成功则恢复原配置并在后台重连 |
+| `llm` | 下一次 Agent 迭代生效，进行中的调用使用原快照 |
+| `image_gen` | 下一次生图调用生效，进行中的任务保留原快照 |
+| `im.telegram`、`im.qq`、`im.feishu`、`im.wechat` | 各渠道独立热更新；关闭后释放后端连接资源 |
+| `web_search`、`http_policy` | 下一次调用使用新配置，进行中的调用保留原快照 |
+| `scheduler`、`time_sync`、`mcp_server` | 原生服务在运行中即时启停 |
+| `time` | 更新 POSIX 时区并刷新调度器触发时间 |
+| `system_ui` | 启用系统 UI 即可设置 `theme_id`。所有设备都支持 `clock`（大字时钟）；支持场景的设备还可选择 `classic`（动态龙虾）或主题包 ID；留空（`""`，默认值）表示跟随设备默认主题（场景屏取 `SYSTEM_UI_DEFAULT_THEME_ID`，纯时钟屏取 `clock`）。切换成功后立即生效，重启后恢复；运行时未启动时仅保存。 |
+| `skills_lab` | Skills Lab 登录凭据（访问令牌为敏感字段，清除后立即注销） |
+
+- 生图、搜索或 HTTP 对应 Lua 模块未编入固件时，配置保存为 `saved`（未启用）；开启对应 Kconfig 重编后即可使用。
+- 关闭 Scheduler 保留已有任务定义与检查点；关闭 MCP 保留已注册导出（首次启动仍需脚本注册）。
+
+## HTTP 配置接口（`/api/config`）
+
+`GET /api/config?groups=time` 按组或组件 ID（如 `groups=im.qq`）读取；`_meta.providers` 返回保存修订号、生效修订号、可用性与状态。修改时仅提交变更字段，并在 `_revisions` 中附带对应修订号（版本冲突或存在进行中操作时返回 `409`）。字段采用字符串协议（布尔值用 `"true"` / `"false"`），敏感字段返回 `********`（未改时省略，传空字符串 `""` 清除）。
+
+```sh
+curl 'http://esp-claw.local/api/config?groups=time'
+curl -H 'Content-Type: application/json' -d '{"time_timezone":"UTC0","_revisions":{"time":3}}' http://esp-claw.local/api/config
+curl 'http://esp-claw.local/api/config/operations?operation_id=12'
+```
+
+例如，切换到浅海微光时，将下例中的 `0` 替换为查询到的 `system_ui` 保存修订号。若应用正独占屏幕，退出应用后再切换。支持场景的设备在所有主题下都显示 Agent 状态。
+
+```sh
+curl 'http://esp-claw.local/api/config?groups=system_ui'
+curl -H 'Content-Type: application/json' -d '{"theme_id":"reef","_revisions":{"system_ui":0}}' http://esp-claw.local/api/config
+```
+
+- 返回 `202` 仅表示受理，需轮询 `/api/config/operations` 直到 `done: true` 再查看 `ok` 与组件状态（`applied`、`applying`、`requires_restart`、`saved`、`failed`、`unavailable`）。
+- 多组件更新按顺序执行，首个失败后停止。除首次配网外，运行时应用失败会保留原记录并尝试回退原运行配置。损坏的组件记录不影响查看其他设置，修复需完整替换或恢复备份。
+
+## 自定义桌面主题
+
+场景需要彩屏、PSRAM、LVGL 的 RGB565/RGB565A8 软件绘制支持，且屏幕短边至少 240 像素。不满足条件时，系统只列出并显示 `clock`，启动时保留原偏好，长按不切换。此时用 Lua 应用其他有效 ID 会返回 `unsupported`。短边至少 240 像素的触屏可使用网络卡片，不要求 PSRAM。启动时若场景资源加载失败，先尝试经典桌面；动画内存不足时回退到时钟。
+
+编入场景渲染的固件会预装浅海微光（`reef`），默认也包含 `theme_creator`，包括使用 8 MB 分区方案的固件。你也可以在 DATA 的 `themes/` 中手动安装主题包，再通过 Web、Lua 或长按切换。
+
+在支持主题的触屏上，**长按首页中央**切换一次，松手再长按可继续切换。顺序为 `classic` → `clock` → SYSTEM 主题 → DATA 主题，各目录内按 ID 排序，末尾回到 `classic`。切换后顶部短暂显示主题名，选择会保留到下次启动。短按可打开或关闭网络卡片。打开时保留场景壁纸，隐藏龙虾并暂停动画，二维码自带白色留边。此时长按不切换，左右滑动仍可翻页。
+
+也可以直接问 Agent「有哪些桌面主题？」或「切换到浅海微光」。Lua 脚本用 `local system = require("system")` 加载系统模块。若 `system.theme` 存在，用 `system.theme.list()` 列出主题、`system.theme.current()` 查询实际主题 ID、`system.theme.apply(id)` 切换并保存。列出时只检查清单和资源文件，切换时才解码图片。缺少 `system`、`image`、`storage` 或 `json` 任一 Lua 模块时不预装 `theme_creator`，不影响 Web 和长按切换。
+
+配置图像生成模型后，对 Agent 说「设计并应用一个月光海湾像素风主题」。`theme_creator` 会生成背景，居中裁成正方形并缩放，使用新 ID 安装到 DATA 的 `themes/`。名称最多 63 个 UTF-8 字节。也可指定设备上的 JPEG 或 PNG 作为背景，无需调用生图服务。两种方式均保留动态龙虾（AI 绘图仅生成方形背景），如需自定义配色或头饰/应用页顶饰，可传入可选 `palette` 配色与本地透明 PNG 路径。
+
+以 `components/ui/system_ui/theme/fs_image/themes/reef/` 中的浅海微光为例。复制目录并改名为 `bay`，把 `theme.json` 中的 `id` 改为 `bay`，再替换壁纸和名称。`scene` 模板保留龙虾的呼吸和活动动画。若添加头饰，头饰会跟随头部运动。
+
+首页和所有 App 网格页共用一张原色背景，左右滑动时背景保持不动。网格页应用名称下方加半透明衬底，名称使用 `text`，页码使用 `muted`，无图标占位卡片与长按操作菜单的底色和边框分别使用 `surface` 与 `border`，顶部可显示 `launcher_header` 顶饰，应用图标图案本身不变。角色和头饰只在首页显示，滑动时动画暂停，停回首页后恢复。切换主题时会保留当前分页。
+
+场景主题要求屏幕短边至少为 240 像素。同一张方形背景按比例放大并居中铺满屏幕：横屏裁掉上下，竖屏裁掉左右，重要图案应靠近中心。角色按可用区域独立缩放，App 网格按屏幕大小和字体调整行列数。
+
+每个主题的 RGB565 背景缓存上限为 1.25 MiB。超过上限或无法分配整屏缓存时，设备保留 240×240 原图，在绘制时缩放，滑动可能变慢。
+
+在首页与网格页之间滑动时，设备可临时使用最多 285 KiB PSRAM 缓存放大后的角色画面，滑动结束后释放。内存不足时仍可滑动，设备会逐帧缩放角色。
+
+```json
+{
+  "version": 1,
+  "id": "bay",
+  "name": "蓝湾",
+  "template": "scene",
+  "palette": {"background": "#082038", "text": "#FFFAE7", "muted": "#BEF4F0"},
+  "assets": {"background": "background.png"}
+}
+```
+
+- `theme.json` 为 UTF-8，最多 4 KiB。ID 和 PNG 文件主名须匹配 `[a-z0-9][a-z0-9_-]{0,30}`。`classic`、`clock` 是保留 ID。颜色用对比明显的 `#RRGGBB`。必填 `palette.text`、`palette.muted`；可选 `palette.background`（默认黑色，用作壁纸底色、网络信息与应用名称半透明衬底）、`surface`（无图标占位卡片与长按操作菜单底色，默认 `#161B22`）、`border`（无图标占位卡片与长按操作菜单边框色，默认 `#2A313C`）。
+- 背景为 240×240 RGB，可选头饰 `head_attachment` 为 72×40 RGBA，可选应用页顶饰 `launcher_header` 为 240×24 RGBA，均为每通道 8 位、非交错 PNG，每个文件最多 256 KiB。图片与清单放在同一目录。如需头饰或顶饰，在 `assets` 中添加对应字段并提供图片。可选顶层布尔字段 `show_antennae` 控制是否显示触角（省略时，配置 `head_attachment` 默认隐藏，否则默认显示；显式设为 `true` 时触角绘制在头饰下方）。`preview.jpg` 仅供预览。
+- 在 Web 文件管理器的可写根目录创建 `themes/bay/`，先上传图片，再上传清单。按上面的配置请求把 `theme_id` 设为 `bay`，无需重新编译或烧录。更新同名包后，先切到 `classic` 再切回来。
+- 先查 SYSTEM，再查 DATA，同名系统包优先。运行中加载失败会保留原主题；启动时找不到包或资源损坏会显示 `classic`。回退后保留已保存的主题 ID，配置状态为 `failed`；补齐资源后重新提交同一 ID 即可重试。
+
+## Wi‑Fi CLI
+
+`wifi --set --ssid <ssid> --password <password>` 走同一异步处理器并输出操作 ID（追加 `--apply` 可同步等待结果）；`wifi --status` 查看状态，`wifi --scan` 扫描周围 AP。Web 与 CLI 共享串行化与修订号检查。
+
+## 资源与诊断参数
+
+配置 edits 按组件分配临时缓冲，空闲时不常驻管理任务；HTTP JSON 使用固定 512 B 缓冲分块发送（目录每页默认 32 项、上限 64 项）。默认 HTTP 任务栈 12 KiB、最多支持 6 个并发 HTTP 连接与 2 个 WebSocket 连接，均可通过下方编译期选项调整。
+
+## 编译期 Kconfig 选项
+
+以下选项需通过 `idf.py menuconfig` → `(Top)` → `App Config` / `IM Backends` 修改并重新编译固件后生效：
+
+| 选项 | 说明 |
+| --- | --- |
+| `APP_SYSTEM_UI_ENABLE` | 启用 LVGL System UI（Launcher 与状态栏，仅带 LCD 开发板可用） |
+| `SYSTEM_UI_MONOCHROME` | 标记单色面板以禁用 `SYSTEM_UI_SCENE_SUPPORT`（由 1-bit 面板的板级默认配置设置） |
+| `SYSTEM_UI_SCENE_SUPPORT` | 控制动态角色与场景主题包编译（依赖 PSRAM、RGB565/RGB565A8 渲染与 `!SYSTEM_UI_MONOCHROME`） |
+| `SYSTEM_UI_DEFAULT_THEME_ID` | 编译期默认场景桌面主题 ID（依赖 `SYSTEM_UI_SCENE_SUPPORT`，默认 `"classic"`，CMake 配置期正则校验） |
+| `APP_ENABLE_CLI`、`APP_EVENT_ROUTER`、`APP_SCHEDULER`、`APP_TIME_SYNC`、`APP_MCP_SERVER` | 控制串口控制台、Event Router、调度器、时间同步与 MCP 服务编译 |
+| `APP_MCP_DEVELOPMENT`、`APP_MCP_STACK_PSRAM` | 启用局域网 MCP 远程开发工具；将 12 KiB MCP HTTP 栈置于 PSRAM |
+| `APP_LUA_MODULE_*`、`APP_LUA_DRIVER_*` | 选择编入固件的 Lua 模块与硬件外设驱动 |
+| `APP_LUA_EXEC_YIELD_MS` | `lua_exec` 自动转后台前的默认前台等待时间（毫秒，默认 `10000`；`0` 表示禁用自动转后台） |
+| `CLAW_LUA_LOG_BYTES`、`CLAW_LUA_CONSOLE_OUTPUT`、`CLAW_LUA_NATIVE_RESERVE_BYTES` | 任务日志环上限、串口输出镜像开关与大块原生缓冲余量（PSRAM 板默认 512 KiB） |
+| `CLAW_IM_*` | 选择编译启用的 IM 后端（QQ、飞书、Telegram、微信、Local/Web IM） |
+| `APP_HTTP_TASK_STACK`、`APP_HTTP_MAX_CLIENTS`、`APP_HTTP_WS_CLIENTS`、`HTTP_MAX_UPLOAD_SIZE` | Web 控制台 HTTP 栈大小（默认 12288 B）、最大连接数（6 / 2 WS）与上传限制 |
+| `APP_PKG_SERVER_URL` | Skills Lab 包商店服务端地址 |
+
+<Aside type="caution" title="安全提醒">
+  配置接口与 NVS 中存有机密令牌，请勿公开分享导出配置或整机 NVS 转储。
+</Aside>

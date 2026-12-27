@@ -1,0 +1,9 @@
+idf_component_register(
+    SRCS
+        "test_app_main.c"
+    PRIV_REQUIRES
+        app_registry
+        claw_test_runner
+        unity
+    WHOLE_ARCHIVE
+)

@@ -1,0 +1,33 @@
+menu "IM Backends"
+
+    config CLAW_IM_QQ
+        bool "Enable native QQ backend"
+        default y
+        help
+            Run the native QQ service registered with the IM Gateway.
+
+    config CLAW_IM_FEISHU
+        bool "Enable native Feishu backend"
+        default y
+        help
+            Run the native Feishu service registered with the IM Gateway.
+
+    config CLAW_IM_TG
+        bool "Enable native Telegram backend"
+        default y
+        help
+            Run the native Telegram polling service registered with the IM Gateway.
+
+    config CLAW_IM_WECHAT
+        bool "Enable native WeChat backend and QR login"
+        default y
+        help
+            Run the native WeChat polling service and independent QR login owner.
+
+    config CLAW_IM_LOCAL
+        bool "Enable native local / Web IM backend"
+        default y
+        help
+            Register the local/Web private backend with the unified IM Gateway.
+
+endmenu

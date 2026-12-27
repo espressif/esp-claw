@@ -1,0 +1,64 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  dynamic view build_pipeline {
+    title '参考 · 三个构建产物'
+    description '构建主机生成固件、只读 SYSTEM 与初始 DATA 镜像；点击镜像展开打包来源。'
+    order 97
+
+    build.idf -> build.firmware '编译 / 链接'
+    build.idf -> build.system_image '打包 SYSTEM'
+    build.idf -> build.data_image '打包 DATA seed'
+
+    include build.idf with { title 'ESP-IDF / CMake'; description ''; technology ''; navigateTo ownership }
+    include build.firmware with { title 'edge_agent.bin'; description 'C / Rust 固件'; technology ''; navigateTo ownership }
+    include build.system_image with { title 'system.bin'; description '只读资源'; technology ''; navigateTo build_system }
+    include build.data_image with { title 'storage.bin'; description '初始可写数据'; technology ''; navigateTo build_data }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view build_system {
+    title '构建 · SYSTEM 来源'
+    description '应用内容、所选板覆盖、组件资源进入同一暂存目录。Lua 文档先生成 Skill，再同步打包；不会覆盖 DATA。'
+    order 98
+
+    build.system_sources -> build.system_stage '1. 复制'
+    build.board_overlay -> build.system_stage '2. 叠加'
+    build.board_lua_components -> build_support.lua_module_builder '收集板级模块资源'
+    build.lua_sources -> build_support.lua_module_builder '生成库 / 文档'
+    build.component_skills -> build_support.skill_builder '收集 Skills'
+    build_support.lua_module_builder -> build_support.skill_builder '生成文档 Skill'
+    build_support.skill_builder -> build.system_stage '3. 同步 Skills'
+    build_support.lua_module_builder -> build.system_stage '3. 同步模块资源'
+    build.system_stage -> build.system_image 'FATFS 打包'
+
+    include build.system_sources with { title '应用 SYSTEM'; description ''; technology ''; navigateTo storage }
+    include build.board_overlay with { title '板级覆盖'; description ''; technology '' }
+    include build.board_lua_components with { title '板级 Lua 组件'; description ''; technology '' }
+    include build.lua_sources with { title 'Lua 资源'; description ''; technology '' }
+    include build.component_skills with { title '组件 Skills'; description ''; technology '' }
+    include build_support.lua_module_builder with { title 'Lua builder'; description ''; technology '' }
+    include build_support.skill_builder with { title 'Skill builder'; description ''; technology '' }
+    include build.system_stage with { title 'SYSTEM 暂存'; description ''; technology ''; navigateTo build_pipeline }
+    include build.system_image with { title 'system.bin'; description ''; technology ''; navigateTo storage }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view build_data {
+    title '构建 · DATA 初始种子'
+    description 'DATA seed 独立准备；板级与模块覆盖只影响 SYSTEM。设备运行时 DATA 也可选 SD。'
+    order 99
+
+    build.data_sources -> build.data_stage '复制初始种子'
+    build.data_stage -> build.data_image 'FATFS 打包'
+
+    include build.data_sources with { title 'DATA seed'; description ''; technology '' }
+    include build.data_stage with { title 'DATA 暂存'; description ''; technology ''; navigateTo build_pipeline }
+    include build.data_image with { title 'storage.bin'; description ''; technology ''; navigateTo storage }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+}

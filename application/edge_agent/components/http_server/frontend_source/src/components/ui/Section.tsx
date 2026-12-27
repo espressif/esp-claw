@@ -1,4 +1,5 @@
-import { createSignal, Show, type JSX, type ParentComponent } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createSignal, Show, type ParentComponent } from 'solid-js';
 
 type Variant = 'primary' | 'nested';
 
@@ -54,7 +55,7 @@ export const Section: ParentComponent<SectionProps> = (props) => {
         type="button"
         class={`${headerClasses()} w-full`}
         onClick={() => setOpen(!open())}
-        aria-expanded={open()}
+        aria-expanded={open() ? 'true' : 'false'}
       >
         <Show
           when={variant() === 'primary'}

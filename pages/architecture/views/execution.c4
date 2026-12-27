@@ -1,0 +1,104 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  dynamic view lua_ipc {
+    variant sequence
+    title '展开 · 命令如何到达运行中的 App'
+    description 'Router 收到原生事件。App Service 校验规则与入口，Runtime 唤醒拥有端点的任务，业务回执单独查询。'
+    esp.lua_modules.router.service -> esp.main.automation_bridge 'app_command'
+    esp.main.automation_bridge -> esp.lua_modules.app.service '传入规则与可信来源'
+    esp.lua_modules.app.service -> esp.runtime.claw_lua_runtime.ipc '定位实例并入队'
+    esp.runtime.claw_lua_runtime.ipc -> esp.runtime.claw_lua_runtime.vm '唤醒运行 App 的 Job'
+    esp.runtime.claw_lua_runtime.vm -> esp.lua_modules.app.api 'App 脚本取命令并处理'
+    esp.lua_modules.app.api -> esp.lua_modules.app.service '按 command_id 回复'
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; navigateTo automation }
+    include esp.main.automation_bridge with { title '应用桥接'; description '' }
+    include esp.lua_modules.app.service with { title 'App Service'; description '' }
+    include esp.runtime.claw_lua_runtime.ipc with { title 'Job 收件箱'; description '' }
+    include esp.runtime.claw_lua_runtime.vm with { title 'App 所在 VM'; description ''; navigateTo lua_execution }
+    include esp.lua_modules.app.api with { title 'App Lua API'; description '' }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+  dynamic view tool_execution {
+    variant sequence
+    title '细节 · 一次工具调用'
+    description '仅在模型请求工具时发生。固件工具调用 Lua；脚本结果返回 Agent 后继续推理。普通 IM 转发不走这条路径。'
+    order 23
+
+    esp.rust.core -> llm '请求推理'
+    llm -> esp.rust.core '请求工具'
+    esp.rust.core -> esp.rust.tools '派发 lua_exec 示例'
+    esp.rust.tools -> esp.runtime.claw_lua_runtime '执行有界 Job'
+    esp.runtime.claw_lua_runtime -> esp.rust.tools '结构化结果'
+    esp.rust.tools -> esp.rust.core '加入上下文'
+    esp.rust.core -> llm '继续推理'
+
+    include esp.rust.core with { title 'Agent 执行'; description ''; technology ''; navigateTo runtime }
+    include llm with { title 'LLM 服务'; description ''; technology '' }
+    include esp.rust.tools with { title '固件 Lua 工具'; description ''; technology ''; navigateTo ownership }
+    include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description ''; technology ''; navigateTo lua_execution }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view lua_execution {
+    variant sequence
+    title '展开 · Lua 脚本执行'
+    description 'Router 脚本路径；Agent 工具也复用同一 Job 执行器。只在需要脚本时创建 VM，退出后才回填完成；较大结果按需写受控文件。'
+    order 6
+
+    esp.lua_modules.router.service -> esp.runtime.claw_lua_runtime 'run_script + 可信上下文'
+    esp.runtime.claw_lua_runtime -> esp.lua_modules.io '调用 typed API'
+    esp.lua_modules.io -> esp.runtime.claw_lua_runtime '模块结果'
+    esp.runtime.claw_lua_runtime -> esp.storage.data.results '按需保存大结果'
+    esp.runtime.claw_lua_runtime -> esp.lua_modules.router.service 'Job 真实退出'
+
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo automation }
+    include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description ''; technology ''; navigateTo tool_execution }
+    include esp.lua_modules.io with { title 'Lua 模块'; description 'I/O、硬件等 typed API'; technology ''; navigateTo ownership }
+    include esp.storage.data.results with { title '受控结果文件'; description ''; technology ''; navigateTo storage }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view im_ingress {
+    variant sequence
+    title '细节 · IM 入站与会话准备'
+    description '这是源码调用关系，不是五个任务。会话绑定属于 IM，数字 Session 流属于 agent_host；薄应用回调不新增队列。'
+    order 20
+
+    esp.lua_modules.im.gateway -> esp.lua_modules.im.host '入站回调'
+    esp.lua_modules.im.host -> esp.lua_modules.im.sessions '准备聊天输入'
+    esp.lua_modules.im.sessions -> esp.runtime.agent_host '解析 / 创建 Session'
+    esp.lua_modules.im.sessions -> esp.lua_modules.im.host 'publish 回调'
+    esp.lua_modules.im.host -> esp.lua_modules.router.service '事件 + 可信上下文'
+
+    include esp.lua_modules.im.gateway with { title 'IM Gateway'; description ''; technology ''; navigateTo im_egress }
+    include esp.lua_modules.im.host with { title 'IM host'; description ''; technology ''; navigateTo ownership }
+    include esp.lua_modules.im.sessions with { title '聊天绑定'; description 'channel/chat → Session'; technology ''; navigateTo web_im }
+    include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo agent_admission }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo message_flow }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view im_egress {
+    variant sequence
+    title '细节 · IM 异步发送'
+    description 'Gateway 内置一个发送 worker，与同步入口共享额度和平台 lease。SDK 返回前保留消息；完成回调后先释放内存，再归还额度。'
+    order 21
+
+    esp.lua_modules.router.service -> esp.lua_modules.im.gateway 'im_send：复制并入队'
+    esp.lua_modules.im.gateway -> platforms 'worker 调用 SDK'
+    platforms -> esp.lua_modules.im.gateway 'SDK 实际返回'
+    esp.lua_modules.im.gateway -> esp.lua_modules.router.service 'complete 回填原槽'
+
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo automation }
+    include esp.lua_modules.im.gateway with { title 'IM Gateway'; description '有界发送队列 + worker'; technology ''; navigateTo router_cancellation }
+    include platforms with { title '平台 SDK'; description ''; technology ''; navigateTo context }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+}

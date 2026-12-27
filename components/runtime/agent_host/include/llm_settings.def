@@ -1,0 +1,17 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+#if CONFIG_LLM_TRIAL_ENABLE
+SETTINGS_FIELD(llm_endpoint_provider, 16, "static", SETTINGS_TEXT, 0, "static|trial", 0, UINT32_MAX)
+#endif
+SETTINGS_FIELD(llm_api_key, 320, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(llm_backend_type, 32, "", SETTINGS_TEXT, 0, "openai_compatible|anthropic_compatible|openai_responses", 0, UINT32_MAX)
+SETTINGS_FIELD(llm_model, 64, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(llm_base_url, 320, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(llm_auth_type, 16, "", SETTINGS_TEXT, 0, "none|bearer|api-key", 0, UINT32_MAX)
+SETTINGS_FIELD(llm_timeout_ms, 16, "120000", SETTINGS_UINT, 0, NULL, 1, INT32_MAX)
+SETTINGS_FIELD(llm_max_tokens, 16, "8192", SETTINGS_UINT, 0, NULL, 1, UINT32_MAX)
+SETTINGS_FIELD(llm_default_image_max_bytes, 16, "524288", SETTINGS_UINT, 0, NULL, 1, UINT32_MAX)
+SETTINGS_FIELD(llm_max_tokens_field, 32, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(llm_reasoning_effort, 16, "medium", SETTINGS_TEXT, 0, "none|low|medium|high|xhigh|max", 0, UINT32_MAX)
+SETTINGS_FIELD(llm_supports_vision, 8, "false", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(llm_image_remote_url_only, 8, "false", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(llm_trace_header, 8, "false", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)

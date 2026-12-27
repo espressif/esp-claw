@@ -1,0 +1,73 @@
+---
+title: Upgrade & Backup
+description: Understand how SYSTEM, DATA, and NVS behave during upgrades, partition migrations, and data resets.
+---
+
+import { Aside, Steps } from '@astrojs/starlight/components';
+
+Before upgrading firmware or changing Flash partition tables, understand how ESP-Claw's three storage regions behave so you do not lose memories, custom packages, or credentials.
+
+## Storage Behavior Across Upgrades
+
+| Region | Contents | Minor Upgrade (Same Partitions) | Partition Layout Change / Full Reflash |
+| --- | --- | --- | --- |
+| **SYSTEM** (`/system`) | Read-only built-in Lua libs, firmware Skills/Apps, `.recovery` seeds | Overwritten with new firmware | Overwritten with new firmware |
+| **DATA** (Flash or SD) | Transcripts, profiles, long-term memory, user Skills/Apps/scripts, rules, schedules | **Preserved** (recovery seeds fill missing files only) | **Rebuilt** (must export beforehand) |
+| **NVS** (`app` namespace) | Wi‑Fi, LLM, IM credentials, service settings, schedule checkpoints | **Preserved** (unless Erase All is checked) | **Requires compatible backup** (lost if erased) |
+
+<Aside type="caution" title="Avoid blind full-chip erases or downgrades">
+  - Recovery seeds only populate missing files; they never replace corrupted or incompatible user files.
+  - Older firmware versions may use different NVS schemas; restore a compatible NVS backup before downgrading.
+</Aside>
+
+## Scenario 1: Minor Firmware Upgrade (Unchanged Partitions)
+
+<Steps>
+
+1. **Back up important DATA files**
+
+   Download key files from **File Management** in the [Web Console](@lang/guides/web-console) (especially `agent/profile/`, `agent/long_term/`, `router_rules/router_rules.json`, `scheduler/schedules.json`, and custom `skills/`, `apps/`, `scripts/`).
+
+2. **Flash the new firmware**
+
+   In the [Online Flasher](@lang/flash), leave **Erase entire Flash** unchecked; for local builds, run `idf.py build flash`.
+
+3. **Verify after reboot**
+
+   Confirm settings, memories, and automation rules load normally in the Web Console.
+
+</Steps>
+
+## Scenario 2: Partition Layout Change / Major Migration
+
+When a release changes partition offsets or sizes (OTA slots, SYSTEM, or DATA), **flashing only the app binary will not migrate partitions**. You must install a full bundle containing the partition table, app, SYSTEM, and initial DATA image:
+
+<Steps>
+
+1. **Export DATA and back up credentials**
+
+   Save your DATA directory via the Web Console or serial CLI and note your LLM/IM credentials before flashing.
+
+2. **Flash the full installation bundle**
+
+   - **Standard boards**: flash all partitions using the Online Flasher or full local build image.
+   - **ESP-Mosaico (ESP32-S31)**: v1.0/v1.1/v1.2 use a `6.75 MiB` app slot, `3.25 MiB` SYSTEM, and `4032 KiB` DATA. Run `mosaico.py setup` first to install the pinned `esp-mosaico-utils`, and install a full bundle containing the new partition table and initial DATA image (keeping Vibe Mode via ESP-Iris).
+
+3. **Restore user files**
+
+   After the new firmware mounts DATA, upload your saved `agent/`, `skills/`, `apps/`, and `router_rules/` files back and run `skill --reload` / `router --reload` if needed.
+
+</Steps>
+
+## Scenario 3: Reset DATA While Keeping Wi‑Fi & API Keys
+
+To wipe scripts, memories, and user files back to a clean seed state without re-entering Wi‑Fi or API keys, run via Console or Lua:
+
+```lua
+return require("storage").format_data()
+```
+
+- Writes a one-shot format marker and schedules a non-cancellable reboot in **500 ms**.
+- On the next boot, before any service opens files, firmware formats DATA (Flash `storage` or SD card) and re-seeds `/system/.recovery`.
+- **Wi‑Fi, LLM, and IM credentials in NVS remain intact.**
+- Note: when triggered by the Agent inside `lua_exec`, this call pauses for explicit user approval.

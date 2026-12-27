@@ -1,0 +1,10 @@
+menu "MCP Lua Server"
+
+    config LUA_MODULE_MCP_SERVER_DEVELOPMENT
+        bool "Compile MCP Lua development tools and schemas"
+        default n
+        help
+            Include session file upload, syntax checking, async Lua job management,
+            App staging/install tools and development resource schemas.
+
+endmenu

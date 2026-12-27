@@ -1,0 +1,4 @@
+## Temporary overrides for ESP-IDF FATFS/newlib lock ordering:
+## - __wrap_get_fattime(): remove once ESP-IDF timestamps FAT files without newlib TZ/ENV locks.
+## - __wrap___env_lock()/__wrap___env_unlock(): remove once ESP-IDF MR !56564 (vfs_fat stat cache lock fix) is merged and backported.
+dependencies: {}

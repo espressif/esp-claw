@@ -1,0 +1,116 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  dynamic view router_concurrency {
+    variant sequence
+    title '细节 · 同 key 保序，跨 key 推进'
+    description '协调线程与结果线程分离，默认四个活动槽。可信 Session、channel/chat 或 principal/lane 保序；原生动作另外租用实际目标。未接纳重试让出活动槽，Gateway try-admission 避免慢平台堆满槽；结果写盘不占协调线程。'
+    order 30
+
+    esp.lua_modules.im.host -> esp.lua_modules.router.service '复制前预留额度'
+    parallel {
+      esp.lua_modules.router.service -> esp.lua_modules.im.gateway 'key A：发送'
+      esp.lua_modules.router.service -> esp.runtime.agent_host 'key B：输入'
+    }
+    esp.runtime.agent_host -> esp.lua_modules.router.service 'B 接纳完成'
+    esp.lua_modules.im.gateway -> esp.lua_modules.router.service 'A 发送完成'
+    esp.lua_modules.router.service -> esp.lua_modules.router.service '释放 key；结果回调后归还信封额度'
+
+    include esp.lua_modules.im.host with { title '事件入口'; description ''; technology ''; navigateTo im_ingress }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo router_cancellation }
+    include esp.lua_modules.im.gateway with { title 'IM Gateway'; description ''; technology ''; navigateTo im_egress }
+    include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo agent_admission }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view agent_admission {
+    variant sequence
+    title '细节 · Agent 接纳与流读取'
+    description '每 Session 至多一个在途回执；预先取消在提交前拒绝，拒绝撤销回复目标。控制/完成回调在锁外执行。每次回调后重查回执，再继续读流；关闭或删除也保留在途回执。'
+    order 22
+
+    esp.lua_modules.router.service -> esp.runtime.agent_host '输入 + 期限 / 取消控制'
+    esp.runtime.agent_host -> esp.rust.cabi '登记回复目标；input_begin'
+    esp.rust.cabi -> esp.rust.core 'interrupt + append / respond'
+    esp.rust.core -> esp.rust.cabi '接纳 / 拒绝'
+    esp.runtime.agent_host -> esp.rust.cabi '现有 worker：input_poll'
+    esp.rust.cabi -> esp.runtime.agent_host '回执终态'
+    esp.runtime.agent_host -> esp.lua_modules.router.service '锁外 complete'
+    esp.runtime.agent_host -> esp.rust.cabi '无待接纳回执才 receive'
+
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo automation }
+    include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo runtime }
+    include esp.rust.cabi with { title 'C ABI'; description ''; technology ''; navigateTo ownership }
+    include esp.rust.core with { title 'Rust Session'; description ''; technology ''; navigateTo runtime }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view router_cancellation {
+    variant sequence
+    title '细节 · 取消与资源排空'
+    description '局部取消与 stop 场景，不表示全应用关机顺序。取消与过期队列项独立回收，不占活动槽。原生动作默认 5 秒、事件默认 10 秒；超期实际完成仍记超时，fail_open 不延长期限。取消不回滚已接纳的 Agent turn。'
+    order 31
+
+    esp.lua_modules.router.api -> esp.lua_modules.router.service 'cancel：设标志并唤醒'
+    esp.lua_modules.router.service -> esp.lua_modules.router.api 'cancel_requested'
+    esp.main.lifecycle -> esp.lua_modules.router.service 'stop：拒绝新事件并排空'
+    esp.lua_modules.router.service -> esp.main.lifecycle '若超时，保留实例与依赖'
+    esp.lua_modules.im.gateway -> esp.lua_modules.router.service 'SDK 真正返回；回填完成'
+    esp.lua_modules.router.service -> esp.lua_modules.router.service '释放内存后归还额度'
+    esp.main.lifecycle -> esp.lua_modules.router.service '动作 / 事务排空后，重试 stop'
+
+    include esp.lua_modules.router.api with { title '控制 API'; description ''; technology ''; navigateTo router_rule_update }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo index }
+    include esp.main.lifecycle with { title '应用生命周期'; description ''; technology ''; navigateTo lifecycle }
+    include esp.lua_modules.im.gateway with { title 'IM Gateway'; description '返回前持有消息和 lease'; technology ''; navigateTo im_egress }
+    style * { size small }
+    autoLayout LeftRight 80 45
+    style esp.lua_modules.router.api {
+      border none
+    }
+  }
+
+  dynamic view router_rule_update {
+    variant sequence
+    title '细节 · 规则版本与落盘'
+    description '同步事务在管理调用方执行，I/O 不持 Router 运行锁；结果回调内写盘只占结果线程，信封继续计入额度。事件开始时固定 revision；旧快照保留并计入额度，重启后重读版本。'
+    order 32
+
+    esp.lua_modules.router.api -> esp.lua_modules.router.service 'snapshot：规则 + revision'
+    esp.lua_modules.router.api -> esp.lua_modules.router.service 'replace：expected_revision'
+    esp.lua_modules.router.service -> esp.lua_modules.router.service '更新锁：检查版本、编译、预留额度'
+    esp.lua_modules.router.service -> esp.storage.data.router_rules 'fsync + .new / .bak'
+    esp.storage.data.router_rules -> esp.lua_modules.router.service '持久化结果'
+    esp.lua_modules.router.service -> esp.lua_modules.router.api '成功交换快照，返回新版本'
+
+    include esp.lua_modules.router.api with { title '管理 API'; description ''; technology ''; navigateTo automation }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo router_cancellation }
+    include esp.storage.data.router_rules with { title 'DATA 路由规则'; description ''; technology ''; navigateTo storage }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view router_delivery {
+    variant sequence
+    title '细节 · 出站结果与同步写盘'
+    description 'on_result 在独立结果线程执行并携带可信上下文。原生根事件通过身份校验后，将 Agent processed / failed 写入 Catalog，或回填 Scheduler 动作结果；写盘不阻塞协调循环，信封额度保留至回调退出。历史由 Rust 保存。'
+    order 34
+
+    esp.lua_modules.router.service -> esp.main.automation_bridge '结果线程调用 on_result + 可信上下文'
+    esp.main.automation_bridge -> esp.lua_modules.im.catalog 'set_delivery：processed / failed'
+    esp.lua_modules.im.catalog -> esp.storage.data.catalog '同步序列化 / fsync / 替换文件'
+    esp.storage.data.catalog -> esp.lua_modules.im.catalog '写盘结果'
+    esp.lua_modules.im.catalog -> esp.main.automation_bridge '通知变化并返回'
+    esp.main.automation_bridge -> esp.lua_modules.router.service '回调返回后释放信封额度'
+
+    include esp.lua_modules.router.service with { title 'EventRouter'; description '协调 + 结果线程'; technology ''; navigateTo router_concurrency }
+    include esp.main.automation_bridge with { title '应用结果回调'; description 'app_event_result'; technology ''; navigateTo ownership }
+    include esp.lua_modules.im.catalog with { title 'IM Catalog'; description '同步保存展示元数据'; technology ''; navigateTo web_im_details }
+    include esp.storage.data.catalog with { title 'agent/ui_sessions.json'; description 'DATA 元数据'; technology ''; navigateTo storage }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+}

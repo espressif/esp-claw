@@ -1,6 +1,11 @@
-## IDF Component Manager Manifest File
 dependencies:
-  cap_lua:
-    path: ../../claw_capabilities/cap_lua
-
-  espressif/esp_new_jpeg: "^1.0.0"
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+  espressif/esp_new_jpeg:
+    version: ^1.0.0
+    # The library ships chip archives only; linux builds use linux/ instead.
+    rules:
+      - if: "target != linux"
+  espressif/libpng:
+    version: ^1.6.59
+    require: private

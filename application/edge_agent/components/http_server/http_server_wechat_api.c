@@ -7,10 +7,59 @@
 
 #include <stdlib.h>
 #include <string.h>
+#include "claw_im_wechat_qr.h"
+#include "esp_check.h"
+#include "wechat_settings.h"
+
+static const char *TAG = "http_wechat";
+
+static esp_err_t login_start(const char *account_id, bool force)
+{
+    claw_im_wechat_qr_handle_t qr = http_server_runtime()->wechat_qr;
+    return qr ? claw_im_wechat_qr_start_login(qr, account_id, force) : ESP_ERR_INVALID_STATE;
+}
+
+static esp_err_t login_cancel(void)
+{
+    claw_im_wechat_qr_handle_t qr = http_server_runtime()->wechat_qr;
+    return qr ? claw_im_wechat_qr_cancel_login(qr) : ESP_ERR_INVALID_STATE;
+}
+
+static esp_err_t login_get_status(http_server_wechat_login_status_t *status)
+{
+    claw_im_wechat_qr_handle_t qr = http_server_runtime()->wechat_qr;
+    if (!qr) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    esp_err_t ret = ESP_OK;
+    claw_im_wechat_qr_status_t *raw = calloc(1, sizeof(*raw));
+    wechat_settings_t *config = calloc(1, sizeof(*config));
+    ESP_GOTO_ON_FALSE(raw && config, ESP_ERR_NO_MEM, cleanup, TAG, "Failed to allocate login status");
+    ESP_GOTO_ON_ERROR(app_config_read(http_server_ctx()->settings, "im.wechat", config, sizeof(*config)), cleanup, TAG,
+                      "Read current configuration");
+    ESP_GOTO_ON_ERROR(claw_im_wechat_qr_get_status(qr, raw), cleanup, TAG, "Failed to query WeChat login status");
+
+    memset(status, 0, sizeof(*status));
+    status->active = raw->active;
+    status->configured = config->wechat_token[0] && config->wechat_base_url[0];
+    status->completed = raw->completed;
+    strlcpy(status->session_key, raw->session_key, sizeof(status->session_key));
+    strlcpy(status->status, raw->status, sizeof(status->status));
+    strlcpy(status->message, raw->message, sizeof(status->message));
+    strlcpy(status->qr_data_url, raw->qr_data_url, sizeof(status->qr_data_url));
+    strlcpy(status->account_id, raw->account_id, sizeof(status->account_id));
+    strlcpy(status->user_id, raw->user_id, sizeof(status->user_id));
+    strlcpy(status->token, raw->token, sizeof(status->token));
+    strlcpy(status->base_url, raw->base_url, sizeof(status->base_url));
+
+cleanup:
+    free(config);
+    free(raw);
+    return ret;
+}
 
 static esp_err_t wechat_login_start_handler(httpd_req_t *req)
 {
-    http_server_ctx_t *ctx = http_server_ctx();
     cJSON *root = NULL;
     http_server_wechat_login_status_t *status = NULL;
     const char *account_id = NULL;
@@ -26,7 +75,7 @@ static esp_err_t wechat_login_start_handler(httpd_req_t *req)
         force = cJSON_IsTrue(cJSON_GetObjectItemCaseSensitive(root, "force"));
     }
 
-    err = ctx->services.wechat_login_start ? ctx->services.wechat_login_start(account_id, force) : ESP_ERR_INVALID_STATE;
+    err = login_start(account_id, force);
     if (root) {
         cJSON_Delete(root);
     }
@@ -40,7 +89,7 @@ static esp_err_t wechat_login_start_handler(httpd_req_t *req)
         return ESP_ERR_NO_MEM;
     }
 
-    err = ctx->services.wechat_login_get_status ? ctx->services.wechat_login_get_status(status) : ESP_ERR_INVALID_STATE;
+    err = login_get_status(status);
     if (err != ESP_OK) {
         free(status);
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to fetch WeChat login status");
@@ -64,7 +113,6 @@ static esp_err_t wechat_login_start_handler(httpd_req_t *req)
 
 static esp_err_t wechat_login_status_handler(httpd_req_t *req)
 {
-    http_server_ctx_t *ctx = http_server_ctx();
     http_server_wechat_login_status_t *status = NULL;
     esp_err_t err;
 
@@ -74,7 +122,7 @@ static esp_err_t wechat_login_status_handler(httpd_req_t *req)
         return ESP_ERR_NO_MEM;
     }
 
-    err = ctx->services.wechat_login_get_status ? ctx->services.wechat_login_get_status(status) : ESP_ERR_INVALID_STATE;
+    err = login_get_status(status);
     if (err != ESP_OK) {
         free(status);
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to read WeChat login status");
@@ -115,8 +163,7 @@ static esp_err_t wechat_login_status_handler(httpd_req_t *req)
 
 static esp_err_t wechat_login_cancel_handler(httpd_req_t *req)
 {
-    http_server_ctx_t *ctx = http_server_ctx();
-    esp_err_t err = ctx->services.wechat_login_cancel ? ctx->services.wechat_login_cancel() : ESP_ERR_INVALID_STATE;
+    esp_err_t err = login_cancel();
     if (err != ESP_OK) {
         return httpd_resp_send_err(req, HTTPD_500_INTERNAL_SERVER_ERROR, "Failed to cancel WeChat login");
     }
@@ -133,14 +180,14 @@ static esp_err_t wechat_login_cancel_handler(httpd_req_t *req)
 
 esp_err_t http_server_register_wechat_routes(httpd_handle_t server)
 {
-    const httpd_uri_t handlers[] = {
-        { .uri = "/api/wechat/login/start", .method = HTTP_POST, .handler = wechat_login_start_handler },
-        { .uri = "/api/wechat/login/status", .method = HTTP_GET, .handler = wechat_login_status_handler },
-        { .uri = "/api/wechat/login/cancel", .method = HTTP_POST, .handler = wechat_login_cancel_handler },
+    static const httpd_uri_t handlers[] = {
+        {.uri = "/api/wechat/login/start", .method = HTTP_POST, .handler = wechat_login_start_handler},
+        {.uri = "/api/wechat/login/status", .method = HTTP_GET, .handler = wechat_login_status_handler},
+        {.uri = "/api/wechat/login/cancel", .method = HTTP_POST, .handler = wechat_login_cancel_handler},
     };
 
     for (size_t i = 0; i < sizeof(handlers) / sizeof(handlers[0]); ++i) {
-        esp_err_t err = httpd_register_uri_handler(server, &handlers[i]);
+        esp_err_t err = http_server_register_runtime_route(server, &handlers[i]);
         if (err != ESP_OK) {
             return err;
         }

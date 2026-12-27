@@ -66,7 +66,9 @@ esp_err_t ir_field_find(const char *name, ir_field_id_t *id)
 esp_err_t ir_field_enum_value(ir_field_id_t id, const char *name, int32_t *value)
 {
     const ir_field_info_t *info = ir_field_info(id);
-    if (!info || info->type != IR_FIELD_TYPE_ENUM || !name || !value) return ESP_ERR_INVALID_ARG;
+    if (!info || info->type != IR_FIELD_TYPE_ENUM || !name || !value) {
+        return ESP_ERR_INVALID_ARG;
+    }
     for (uint8_t i = 0; i < info->enum_count; ++i) {
         if (!strcmp(name, info->enum_names[i])) {
             *value = i;
@@ -74,13 +76,19 @@ esp_err_t ir_field_enum_value(ir_field_id_t id, const char *name, int32_t *value
         }
     }
     size_t prefix = strlen(SWING_POSITION_PREFIX);
-    if (!is_swing(id) || strncmp(name, SWING_POSITION_PREFIX, prefix) || !name[prefix]) return ESP_ERR_NOT_FOUND;
+    if (!is_swing(id) || strncmp(name, SWING_POSITION_PREFIX, prefix) || !name[prefix]) {
+        return ESP_ERR_NOT_FOUND;
+    }
     int32_t position = 0;
     for (const char *p = name + prefix; *p; ++p) {
-        if (*p < '0' || *p > '9' || position > IR_FIELD_ENUM_MAX) return ESP_ERR_NOT_FOUND;
+        if (*p < '0' || *p > '9' || position > IR_FIELD_ENUM_MAX) {
+            return ESP_ERR_NOT_FOUND;
+        }
         position = position * 10 + (*p - '0');
     }
-    if (position < 1 || position + IR_SWING_AUTO >= IR_FIELD_ENUM_MAX) return ESP_ERR_NOT_FOUND;
+    if (position < 1 || position + IR_SWING_AUTO >= IR_FIELD_ENUM_MAX) {
+        return ESP_ERR_NOT_FOUND;
+    }
     *value = IR_SWING_AUTO + position;
     return ESP_OK;
 }
@@ -88,7 +96,9 @@ esp_err_t ir_field_enum_value(ir_field_id_t id, const char *name, int32_t *value
 esp_err_t ir_field_enum_name(ir_field_id_t id, int32_t value, char *buffer, size_t size)
 {
     const ir_field_info_t *info = ir_field_info(id);
-    if (!info || info->type != IR_FIELD_TYPE_ENUM || !buffer || !size || value < 0) return ESP_ERR_INVALID_ARG;
+    if (!info || info->type != IR_FIELD_TYPE_ENUM || !buffer || !size || value < 0) {
+        return ESP_ERR_INVALID_ARG;
+    }
     int written;
     if (value < info->enum_count) {
         written = snprintf(buffer, size, "%s", info->enum_names[value]);
@@ -103,15 +113,21 @@ esp_err_t ir_field_enum_name(ir_field_id_t id, int32_t value, char *buffer, size
 void ir_values_merge(ir_values_t *target, const ir_values_t *source)
 {
     for (unsigned i = 0; i < IR_FIELD_COUNT; ++i) {
-        if (source->present & IR_FIELD_BIT(i)) ir_values_set(target, (ir_field_id_t)i, source->value[i]);
+        if (source->present & IR_FIELD_BIT(i)) {
+            ir_values_set(target, (ir_field_id_t)i, source->value[i]);
+        }
     }
 }
 
 bool ir_values_contains(const ir_values_t *values, const ir_values_t *subset)
 {
-    if ((values->present & subset->present) != subset->present) return false;
+    if ((values->present & subset->present) != subset->present) {
+        return false;
+    }
     for (unsigned i = 0; i < IR_FIELD_COUNT; ++i) {
-        if ((subset->present & IR_FIELD_BIT(i)) && values->value[i] != subset->value[i]) return false;
+        if ((subset->present & IR_FIELD_BIT(i)) && values->value[i] != subset->value[i]) {
+            return false;
+        }
     }
     return true;
 }

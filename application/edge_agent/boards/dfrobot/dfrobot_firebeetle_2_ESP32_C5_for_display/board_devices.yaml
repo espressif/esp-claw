@@ -29,10 +29,10 @@ devices:
         data_endian: LCD_RGB_DATA_ENDIAN_BIG
         vendor_config: NULL
     peripherals:
-      - name: spi_display
+      - spi_name: spi_display
 
   - name: lcd_brightness
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight

@@ -1,0 +1,11 @@
+idf_component_register(
+    SRCS
+        "settings_store.c"
+        "settings_schema.c"
+    INCLUDE_DIRS
+        "include"
+    REQUIRES
+        nvs_flash
+        cjson
+        claw_utils
+)

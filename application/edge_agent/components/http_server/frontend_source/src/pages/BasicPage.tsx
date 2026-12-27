@@ -1,16 +1,16 @@
-import { createEffect, createSignal, Show, type Component } from 'solid-js';
-import { currentLocale, t, tf } from '../i18n';
+import { Button } from '../components/ui/Button';
+import { ConfigApplyStatus } from '../components/ui/ConfigApplyStatus';
+import { For, Show, type Component } from 'solid-js';
+import { currentLocale, LOCALES, t, tf } from '../i18n';
 import type { AppConfig } from '../api/client';
 import { createConfigTab } from '../state/configTab';
-import { appStatus } from '../state/config';
+import { appStatus, componentAvailable, appConfigProviders, wifiConnecting } from '../state/config';
 import { TabShell } from '../components/layout/TabShell';
 import { PageHeader } from '../components/ui/PageHeader';
 import { CollapsibleConfigBlock, StaticConfigBlock } from '../components/ui/ConfigBlocks';
 import { TextInput, SelectInput } from '../components/ui/FormField';
 import { SavePanel } from '../components/ui/SavePanel';
 import { Banner } from '../components/ui/Banner';
-import { RestartConfirmModal } from '../components/system/RestartConfirmModal';
-import { pushToast } from '../state/toast';
 
 type BasicForm = {
   wifi_ssid: string;
@@ -19,12 +19,23 @@ type BasicForm = {
   ap_password: string;
   ap_behavior: string;
   time_timezone: string;
+  ui_language: string;
 };
 
-export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) => {
+function wifiErrorMessage(error: string) {
+  switch (error) {
+    case 'ESP_ERR_WIFI_PASSWORD': return t('wifiAuthFailed');
+    case 'ESP_ERR_WIFI_SSID': return t('wifiNotFound');
+    case 'ESP_ERR_TIMEOUT': return t('wifiTimeout');
+    case 'ESP_FAIL': return t('wifiDisconnected');
+    default: return error ? `${t('wifiDisconnected')} (${error})` : t('wifiDisconnected');
+  }
+}
+
+export const BasicPage: Component = () => {
   const tab = createConfigTab<BasicForm>({
     tab: 'basic',
-    groups: ['wifi', 'time'],
+    groups: ['wifi', 'time', 'system_ui'],
     toForm: (config: Partial<AppConfig>) => ({
       wifi_ssid: config.wifi_ssid ?? '',
       wifi_password: config.wifi_password ?? '',
@@ -32,6 +43,7 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
       ap_password: config.ap_password ?? '',
       ap_behavior: config.ap_behavior ?? 'keep',
       time_timezone: config.time_timezone ?? '',
+      ui_language: config.ui_language ?? 'en',
     }),
     fromForm: (form) => ({
       wifi_ssid: form.wifi_ssid.trim(),
@@ -40,49 +52,26 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
       ap_password: form.ap_password,
       ap_behavior: form.ap_behavior,
       time_timezone: form.time_timezone.trim(),
+      ui_language: form.ui_language,
     }),
   });
-  const [validationError, setValidationError] = createSignal<string | null>(null);
-  const [confirmOpen, setConfirmOpen] = createSignal(false);
-
-  createEffect(() => {
-    void tab.form.wifi_ssid;
-    void tab.form.wifi_password;
-    void tab.form.ap_ssid;
-    void tab.form.ap_password;
-    setValidationError(null);
-  });
-
-  const handleSave = async () => {
-    const wifiSsid = tab.form.wifi_ssid.trim();
-    const wifiPassword = tab.form.wifi_password;
-    const apPassword = tab.form.ap_password;
-
-    if (!wifiSsid) {
-      const message = t('wifiValidationSsidRequired') as string;
-      setValidationError(message);
-      pushToast(message, 'error', 5000);
-      return;
+  const connection = () => {
+    const status = appStatus();
+    if (wifiConnecting()) return { kind: 'info', text: t('wifiConnecting') } as const;
+    if (status?.wifi_connected) {
+      return { kind: 'success', text: tf('wifiConnected', { ssid: status.sta_ssid ?? '', ip: status.ip }) } as const;
     }
-
-    if (wifiPassword.length > 0 && wifiPassword.length < 8) {
-      const message = t('wifiValidationPasswordLength') as string;
-      setValidationError(message);
-      pushToast(message, 'error', 5000);
-      return;
-    }
-
-    if (apPassword.length > 0 && apPassword.length < 8) {
-      const message = t('apValidationPasswordLength') as string;
-      setValidationError(message);
-      pushToast(message, 'error', 5000);
-      return;
-    }
-
-    await tab.save();
-    setConfirmOpen(true);
+    if (!status?.sta_ssid) return;
+    const reason = status.sta_error;
+    if (!reason) return { kind: 'info', text: t('wifiConnecting') } as const;
+    const detail = wifiErrorMessage(reason);
+    return { kind: 'error', text: detail + ' ' + t('wifiRetrying') } as const;
   };
-
+  const lastFailure = () => {
+    const provider = appConfigProviders().wifi;
+    if (wifiConnecting() || tab.error() || provider?.state !== 'failed') return;
+    return tf('wifiChangeFailed', { reason: wifiErrorMessage(provider.error) });
+  };
   const currentApSsid = () => appStatus()?.ap_ssid ?? '';
 
   const apNameHint = () => {
@@ -111,10 +100,22 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
 
   return (
     <TabShell>
-      <PageHeader title={t('navBasic') as string} description={t('restartHint') as string} />
-      <Show when={validationError() ?? tab.error()}>
-        <div class="px-5 pt-4">
-          <Banner kind="error" message={validationError() ?? tab.error() ?? undefined} />
+      <PageHeader title={t('navBasic') as string} description={t('configAutoApply') as string} />
+      <Show when={connection()}>
+        {(info) => (
+          <div class="page-inset pt-4">
+            <Banner kind={info().kind} message={info().text} />
+          </div>
+        )}
+      </Show>
+      <Show when={lastFailure()}>
+        <div class="page-inset pt-4">
+          <Banner kind="error" message={lastFailure()} />
+        </div>
+      </Show>
+      <Show when={tab.error()}>
+        <div class="page-inset pt-4">
+          <Banner kind="error" message={tab.error() ?? undefined} />
         </div>
       </Show>
       <fieldset
@@ -127,21 +128,21 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
               label={t('wifiSsid')}
               autocomplete="off"
               value={tab.form.wifi_ssid}
-              onInput={(event) => tab.setForm('wifi_ssid', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.wifi_ssid = event.currentTarget.value; })}
             />
             <TextInput
               type="password"
               label={t('wifiPassword')}
               autocomplete="new-password"
               value={tab.form.wifi_password}
-              onInput={(event) => tab.setForm('wifi_password', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.wifi_password = event.currentTarget.value; })}
             />
             <TextInput
               label={t('apName')}
               autocomplete="off"
               hint={apNameHint()}
               value={tab.form.ap_ssid}
-              onInput={(event) => tab.setForm('ap_ssid', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.ap_ssid = event.currentTarget.value; })}
             />
             <TextInput
               type="password"
@@ -149,18 +150,32 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
               autocomplete="new-password"
               hint={t('apPasswordHint') as string}
               value={tab.form.ap_password}
-              onInput={(event) => tab.setForm('ap_password', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.ap_password = event.currentTarget.value; })}
             />
             <SelectInput
               label={t('apBehavior')}
               value={tab.form.ap_behavior}
-              onInput={(event) => tab.setForm('ap_behavior', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.ap_behavior = event.currentTarget.value; })}
             >
               <option value="keep">{t('apBehaviorKeep') as string}</option>
               <option value="close_on_sta">{t('apBehaviorCloseOnSta') as string}</option>
             </SelectInput>
           </div>
         </StaticConfigBlock>
+        <Show when={componentAvailable('system_ui')}>
+          <StaticConfigBlock title={t('sectionDisplay') as string}>
+            <SelectInput
+              label={t('displayLanguage') as string}
+              hint={t('displayLanguageHint') as string}
+              value={tab.form.ui_language}
+              onInput={(event) => tab.setForm((draft) => { draft.ui_language = event.currentTarget.value; })}
+            >
+              <For each={LOCALES}>
+                {(locale) => <option value={locale.id}>{locale.label}</option>}
+              </For>
+            </SelectInput>
+          </StaticConfigBlock>
+        </Show>
         <CollapsibleConfigBlock title={t('sectionAdvanced') as string} defaultOpen={false}>
           <div class="pt-2">
             <TextInput
@@ -169,7 +184,7 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
               placeholder={t('timezonePlaceholder') as string}
               hint={timezoneHint()}
               value={tab.form.time_timezone}
-              onInput={(event) => tab.setForm('time_timezone', event.currentTarget.value)}
+              onInput={(event) => tab.setForm((draft) => { draft.time_timezone = event.currentTarget.value; })}
             />
           </div>
         </CollapsibleConfigBlock>
@@ -177,19 +192,18 @@ export const BasicPage: Component<{ onRestartRequest: () => void }> = (props) =>
       <SavePanel
         dirty={tab.dirty()}
         saving={tab.saving() || tab.loading()}
-        onSave={() => handleSave().catch(() => undefined)}
+        onSave={() => tab.save().catch(() => undefined)}
         onDiscard={tab.discard}
-        note={t('restartHint') as string}
+        note={t('configAutoApply') as string}
       />
-      <RestartConfirmModal
-        open={confirmOpen()}
-        onClose={() => setConfirmOpen(false)}
-        onConfirm={() => {
-          setConfirmOpen(false);
-          props.onRestartRequest();
-        }}
-        subtitle={t('restartHint') as string}
-      />
+      <ConfigApplyStatus groups={['wifi', 'time', 'system_ui']} excludeFailed={['wifi']} />
+      <Show when={tab.error()}>
+        <div class="page-inset pb-4">
+          <Button variant="secondary" onClick={() => void tab.reload()}>
+            {t('configReloadDraft')}
+          </Button>
+        </div>
+      </Show>
     </TabShell>
   );
 };

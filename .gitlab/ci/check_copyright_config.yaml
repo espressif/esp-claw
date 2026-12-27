@@ -26,9 +26,8 @@ DEFAULT:
   espressif_copyright: '{years} Espressif Systems (Shanghai) CO LTD'
 
 # You can create your own rules for files or group of files
-examples_and_unit_tests:
+components_and_tools:
   include:
-    - 'examples/**/*'
     - 'components/**/*'
     - 'tools/**/*'
   allowed_licenses:
@@ -36,6 +35,22 @@ examples_and_unit_tests:
   - MIT
   - CC0-1.0
   - Unlicense
+  license_for_new_files: Apache-2.0
+
+agent_framework_tests:
+  include:
+    - 'agent-framework/crates/*/tests/**/*'
+  allowed_licenses:
+  - Apache-2.0
+  - CC0-1.0
+  license_for_new_files: Apache-2.0
+
+application_test_apps:
+  include:
+    - 'application/**/test_apps/**/*'
+  allowed_licenses:
+  - Apache-2.0
+  - CC0-1.0
   license_for_new_files: Apache-2.0
 
 edge_agent_boards:
@@ -52,49 +67,7 @@ ignore:  # You can also select ignoring files here
   include:
     - 'application/edge_agent/boards/**'
     - '!application/edge_agent/boards/espressif/**'
-    - 'components/audio/dac_audio/test/wave_1ch_16bits.c'
-    - 'components/audio/dac_audio/test/wave_1ch_8bits.c'
-    - 'components/audio/dac_audio/test/wave_2ch_16bits.c'
-    - 'components/audio/dac_audio/test/wave_2ch_8bits.c'
-    - 'components/audio/pwm_audio/test/wave_1ch_16bits.c'
-    - 'components/audio/pwm_audio/test/wave_1ch_8bits.c'
-    - 'components/audio/pwm_audio/test/wave_2ch_16bits.c'
-    - 'components/audio/pwm_audio/test/wave_2ch_8bits.c'
-    - 'components/bluetooth/ble_profiles/esp/ble_ota/proto-c/**/*'
-    - 'components/bluetooth/ble_profiles/esp/ble_ota/python/**/*'
-    - 'components/display/touch_panel/calibration/basic_painter/fonts/**/*'
-    - 'components/sensors/gas/bme690/*'
-    - 'components/sensors/gas/bme690/common/*'
-    - 'components/usb/esp_tinyuf2/**/*'
-    - 'components/usb/iot_usbh_rndis/priv_include/ndis.h'
-    - 'components/usb/usb_device_uvc/tusb/**/*'
-    - 'components/usb/usb_device_uac/tusb/**/*'
-    - 'components/usb/usb_device_uac/tusb_uac/**/*'
-    - 'components/usb/usb_stream/include/libuvc_def.h'
-    - 'components/usb/usb_stream/test_apps/main/wave_1ch_16bits.c'
-    - 'components/utilities/xz/**/*'
     - 'docs/**/*'
-    - 'examples/ai/esp_dl/self_learning_classification/main/ui/**/*'
-    - 'examples/screen/main/img_array.h'
-    - 'examples/keyboard/hid_device/**/*'
-    - 'examples/usb/device/usb_extend_screen/main/usb_device/**/*'
-    - 'examples/usb/device/usb_extend_screen/main/tusb/**/*'
-    - 'examples/usb/device/usb_hid_device/hid_device/**/*'
-    - 'examples/usb/device/usb_surface_dial/main/tusb_config.h'
-    - 'examples/usb/device/usb_surface_dial/main/usb_descriptors.c'
-    - 'examples/usb/device/usb_uf2_nvs/pytest_usb_uf2_nvs.py'
-    - 'examples/usb/device/usb_webcam/eyes_show/**/*'
-    - 'examples/usb/host/usb_camera_lcd_display/components/esp_jpeg/**/*'
-    - 'examples/usb/host/usb_camera_lcd_display/components/esp_painter/font/**/*'
-    - 'examples/usb/host/usb_camera_mic_spk/main/wave_1ch_16bits.c'
-    - 'examples/usb/host/usb_cdc_4g_module/components/json_parse/**/*'
-    - 'examples/usb/otg/usb_host_device_mode_manual_switch/cdc_device/usb_descriptors.c'
-    - 'examples/usb/otg/usb_host_device_mode_manual_switch/cdc_device/tusb_config.h'
-    - 'tools/ci/check_copyright_ignore.txt'
-    - 'tools/cmake_utilities/test_apps/pytest_cmake_utilities.py'
-    - 'examples/usb/device/usb_dongle/main/CLI_Commands.c'
-    - 'examples/usb/device/usb_dongle/components/FreeRTOS-Plus-CLI/**/*'
-    - 'components/display/tools/esp_lv_decoder/priv_include/qoi.h'
-    - 'examples/robot/ragtime_panthera/follower/main/ui/**/*'
     - 'components/lua_modules/lua_module_magnetometer/src/bmm350/**/*'
     - 'components/lua_modules/lua_module_magnetometer/src/bmm150/**/*'
+    - 'components/media/canvas2d/third_party/**/*'

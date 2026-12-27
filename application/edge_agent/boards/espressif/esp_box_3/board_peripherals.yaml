@@ -52,7 +52,7 @@ peripherals:
         spi_port: SPI2_HOST               # 0: SPI1_HOST, 1: SPI2_HOST, 2: SPI3_HOST
         data0_io_num: 6                   # MOSI_IO_NUM
         sclk_io_num: 7                    # SPI Clock signal
-        max_transfer_sz: 6400             # Maximum transfer size in bytes : width * 2 * 10
+        max_transfer_sz: 25600            # Maximum transfer size in bytes : width * 2 * 40
 
   # PA CONTROL
   - name: gpio_pa_control
@@ -62,15 +62,6 @@ peripherals:
       pin: 46                      # GPIO pin number
       mode: GPIO_MODE_OUTPUT       # GPIO mode
       pull_up: true                # Enable pull-up resistor
-
-  # CHIP BLACKLIGHT POWER CONTROL
-  - name: gpio_backlight_control
-    type: gpio
-    role: io
-    config:
-      pin: 47                      # GPIO47 - BL_EN (CHIP BLACKLIGHT POWER CONTROL)
-      mode: GPIO_MODE_OUTPUT
-      default_level: 1
 
   # SD POWER CONTROL
   - name: gpio_sd_power

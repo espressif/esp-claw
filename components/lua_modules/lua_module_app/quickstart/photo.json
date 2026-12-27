@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "title": "Display a local JPEG on ESP-Claw",
+  "app_id": "photo_viewer",
+  "required_modules": ["display", "image", "time", "runtime", "storage"],
+  "preflight": [
+    {"tool": "lua.modules", "arguments": {}},
+    {"tool": "lua.probe", "arguments": {"topic": "display"}, "expect": "state=available"}
+  ],
+  "references": [
+    {"module": "image", "kind": "doc", "section": "image-load-file"},
+    {"module": "display", "kind": "doc", "section": "images-sprites-and-raw-pixels"},
+    {"module": "display", "kind": "doc", "section": "screenshot-feedback"}
+  ],
+  "files": [
+    {"path": "launcher.json", "encoding": "utf8", "source": "launcher.json"},
+    {"path": "scripts/main.lua", "encoding": "utf8", "source": "main.lua"},
+    {"path": "assets/photo.jpg", "encoding": "base64", "input": "local_jpeg", "extensions": [".jpg", ".jpeg"], "max_width": 1920, "max_height": 1080}
+  ],
+  "instructions": [
+    "Pick an unused app_id with app.list. Set both app_id and launcher.json.id to it. Pass this id to each App operation.",
+    "Use preflight and check required_modules against lua.modules. If the display is busy, wait or stop your own conflicting job. A probe is a snapshot.",
+    "Use a local JPEG under upload.file_max_bytes. Convert other formats locally. The JPEG will be fitted to the panel with its aspect ratio preserved.",
+    "Call app.begin. For each file, pass its path, encoding and content to app.upload. For the local image, Base64-encode each chunk separately. Start at offset zero, continue at next_offset, and set final=true on the last chunk only.",
+    "Call app.validate and pass its revision to app.install. Updates also require the installed expected_revision from app.list.",
+    "Call app.start, retain its job_id, check app.status and poll app.logs for the ready_log. The App stays on screen until it is stopped.",
+    "For an optional screenshot of the presented frame, pass args.capture_path to app.start: a path under the device.describe data_root ending in .jpg (compact) or .png (lossless); an existing file is replaced. app.logs emits the capture_log and path after saving.",
+    "Use app.stop and wait for terminal status. Use app.remove with the installed revision for a disposable test App. Clean up any optional capture through device file management."
+  ],
+  "ready_log": "PHOTO_APP_READY",
+  "capture_log": "PHOTO_APP_CAPTURE"
+}

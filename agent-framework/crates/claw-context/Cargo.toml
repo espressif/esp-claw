@@ -1,0 +1,46 @@
+[package]
+name = "claw-context"
+authors = ["Finn(Ziheng) Sheng <zsheng2@ncsu.edu>", "Finn(Ziheng) Sheng <robcholz00@gmail.com>"]
+version = "0.1.0"
+edition = "2021"
+description = "Context builder: assembles the LLM request context from memory, history, skills, and other providers"
+
+[lib]
+name = "claw_context"
+# Pure-Rust rlib bundled (with the other logic crates) into the single `claw_rt`
+# staticlib that the firmware links.
+crate-type = ["rlib"]
+
+[features]
+default = []
+# Raw Context snapshots streamed by the internal WebSocket observer. Compiled
+# only when explicitly selected by a consumer.
+intrusive-observability = [
+    "dep:axum",
+    "dep:futures-util",
+    "dep:serde",
+    "dep:tokio",
+]
+
+[dependencies]
+serde_json = "1"
+axum = { version = "0.8", default-features = false, features = ["http1", "tokio", "ws"], optional = true }
+futures-util = { version = "0.3", optional = true }
+serde = { version = "1", features = ["derive"], optional = true }
+tokio = { version = "1", features = ["macros", "net", "rt", "sync", "time"], optional = true }
+
+[dev-dependencies]
+tokio-tungstenite = "0.29"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+arithmetic_side_effects = "deny"

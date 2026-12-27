@@ -1,0 +1,65 @@
+/*
+ * SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+ *
+ * SPDX-License-Identifier: Apache-2.0
+ */
+#pragma once
+
+#include <stdbool.h>
+#include <stddef.h>
+#include <stdint.h>
+
+#include "claw_scheduler.h"
+#include "cJSON.h"
+#include "freertos/FreeRTOS.h"
+#include "freertos/semphr.h"
+#include "freertos/task.h"
+
+#define CLAW_SCHEDULER_PATH_BUF_LEN           224
+
+typedef struct {
+    bool occupied;
+    bool publishing;
+    bool completion_received, paused_after_fire;
+    esp_err_t completion_result;
+    char pending_event_id[48];
+    claw_scheduler_item_t item;
+    claw_scheduler_status_t status;
+    int64_t next_fire_ms;
+    int64_t last_fire_ms;
+    int64_t last_success_ms;
+    int run_count;
+    int missed_count;
+    esp_err_t last_error_code;
+} claw_scheduler_entry_t;
+
+int64_t claw_scheduler_now_ms(void);
+bool claw_scheduler_payload_valid(const char *json);
+bool claw_scheduler_item_terminated(const claw_scheduler_item_t *item);
+void claw_scheduler_apply_defaults(claw_scheduler_item_t *item);
+esp_err_t claw_scheduler_validate_item(const claw_scheduler_item_t *item);
+esp_err_t claw_scheduler_validate_new_item(const claw_scheduler_item_t *item);
+esp_err_t claw_scheduler_compute_next_fire(const claw_scheduler_item_t *item,
+                                           int64_t anchor_ms,
+                                           int run_count,
+                                           int64_t *out_next_fire_ms);
+/* Fills the leading entries with occupied definitions; runtime fields are left zeroed. */
+esp_err_t claw_scheduler_load_items(const char *path,
+                                    claw_scheduler_entry_t *entries,
+                                    size_t capacity,
+                                    size_t *out_count);
+esp_err_t claw_scheduler_save_items(const char *path,
+                                    const claw_scheduler_entry_t *entries,
+                                    size_t entry_count);
+/* Runtime state lives in NVS under a key derived from the definitions path. */
+esp_err_t claw_scheduler_load_state(const char *schedules_path,
+                                    claw_scheduler_entry_t *entries,
+                                    size_t entry_count);
+esp_err_t claw_scheduler_save_state(const char *schedules_path,
+                                    const claw_scheduler_entry_t *entries,
+                                    size_t entry_count);
+esp_err_t claw_scheduler_clear_state(const char *schedules_path);
+esp_err_t claw_scheduler_entry_to_json(const claw_scheduler_entry_t *entry,
+                                       bool include_runtime,
+                                       bool include_definition,
+                                       cJSON **out_json);

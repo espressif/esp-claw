@@ -39,11 +39,11 @@ devices:
           vsync_pulse_width : 4
           vsync_front_porch : 20
       peripherals:
-      - name: ldo_mipi
-      - name: dsi_display
+      - ldo_name: ldo_mipi
+      - dsi_name: dsi_display
 
   - name: lcd_brightness
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight

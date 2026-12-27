@@ -1,0 +1,7 @@
+dependencies:
+  lua_module_http:
+    path: ../../..
+  lua_module_runtime:
+    path: ../../../../lua_module_runtime
+  lua_module_storage:
+    path: ../../../../lua_module_storage

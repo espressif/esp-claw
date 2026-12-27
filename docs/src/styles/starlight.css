@@ -68,3 +68,22 @@
 :root[data-theme='dark'] .sl-link-card:hover {
   border-color: var(--sl-color-gray-1);
 }
+
+/* Distinguish top-level sidebar sections from nested sub-groups */
+.sidebar-content ul.top-level > li + li {
+  margin-top: 0.75rem;
+  padding-top: 0.75rem;
+  border-top: 1px solid var(--sl-color-hairline-light);
+}
+
+.sidebar-content ul.top-level > li > details > summary .large {
+  font-size: 0.95rem;
+  font-weight: 700;
+  color: var(--sl-color-white);
+}
+
+.sidebar-content ul.top-level > li > details > ul > li > details > summary .large {
+  font-size: 0.85rem;
+  font-weight: 600;
+  color: var(--sl-color-gray-2);
+}

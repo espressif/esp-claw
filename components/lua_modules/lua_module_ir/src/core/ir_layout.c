@@ -71,10 +71,14 @@ static void cursor_advance(cursor_t *c)
  */
 static bool take(cursor_t *c, int level, uint32_t expected, bool split)
 {
-    if (!cursor_end(c) && cursor_level(c) != level) return level == 0 && !c->started;
+    if (!cursor_end(c) && cursor_level(c) != level) {
+        return level == 0 && !c->started;
+    }
     c->started = true;
     c->elapsed += expected;
-    if (cursor_end(c)) return level == 0;
+    if (cursor_end(c)) {
+        return level == 0;
+    }
     uint64_t pulse = cursor_pulse(c);
     uint64_t total = (uint64_t)c->taken + expected;
     uint32_t tol = tolerance(total);
@@ -91,19 +95,27 @@ static bool take(cursor_t *c, int level, uint32_t expected, bool split)
 
 static bool take_period(cursor_t *c, uint32_t period)
 {
-    if (c->elapsed >= period) return false;
+    if (c->elapsed >= period) {
+        return false;
+    }
     uint32_t gap = period - c->elapsed;
     c->elapsed = period;
-    if (cursor_end(c)) return true;
+    if (cursor_end(c)) {
+        return true;
+    }
     uint64_t total = (uint64_t)c->taken + gap;
-    if (cursor_level(c) != 0 || cursor_pulse(c) + tolerance(total) < total) return false;
+    if (cursor_level(c) != 0 || cursor_pulse(c) + tolerance(total) < total) {
+        return false;
+    }
     cursor_advance(c);
     return true;
 }
 
 static uint64_t pulse_error(const cursor_t *c, uint32_t expected)
 {
-    if (cursor_end(c)) return 0;
+    if (cursor_end(c)) {
+        return 0;
+    }
     uint64_t pulse = cursor_pulse(c);
     uint64_t total = (uint64_t)c->taken + expected;
     return pulse > total ? pulse - total : total - pulse;
@@ -122,9 +134,13 @@ static int take_pair_symbol(cursor_t *c, const ir_layout_t *layout)
             const ir_symbol_t *symbol = &layout->symbols[v];
             *c = start;
             uint64_t error = pulse_error(c, symbol->mark_us);
-            if (!take(c, 1, symbol->mark_us, false)) continue;
+            if (!take(c, 1, symbol->mark_us, false)) {
+                continue;
+            }
             error += pulse_error(c, symbol->space_us);
-            if (!take(c, 0, symbol->space_us, split) || error >= best_error) continue;
+            if (!take(c, 0, symbol->space_us, split) || error >= best_error) {
+                continue;
+            }
             best = *c;
             best_error = split ? 0 : error;
             value = (int)v;
@@ -136,9 +152,13 @@ static int take_pair_symbol(cursor_t *c, const ir_layout_t *layout)
 
 static int take_biphase_bit(cursor_t *c, const ir_layout_t *layout)
 {
-    if (cursor_end(c)) return -1;
+    if (cursor_end(c)) {
+        return -1;
+    }
     int first = cursor_level(c);
-    if (!take(c, first, layout->half_us, true) || !take(c, !first, layout->half_us, true)) return -1;
+    if (!take(c, first, layout->half_us, true) || !take(c, !first, layout->half_us, true)) {
+        return -1;
+    }
     return first == layout->one_level;
 }
 
@@ -165,7 +185,9 @@ static esp_err_t decode_at(const ir_layout_t *layout, const ir_frame_t *frame, s
                 int value = layout->coding == IR_CODING_PAIR ? take_pair_symbol(&c, layout) : take_biphase_bit(&c, layout);
                 ok = value >= 0 && bits->count + width <= IR_BITS_MAX;
                 for (unsigned b = width; ok && b-- > 0; bits->count++) {
-                    if ((value >> b) & 1) bits->data[bits->count >> 3] |= (uint8_t)(1U << (bits->count & 7U));
+                    if ((value >> b) & 1) {
+                        bits->data[bits->count >> 3] |= (uint8_t)(1U << (bits->count & 7U));
+                    }
                 }
             }
             break;
@@ -173,7 +195,9 @@ static esp_err_t decode_at(const ir_layout_t *layout, const ir_frame_t *frame, s
             ok = false;
             break;
         }
-        if (!ok) return ESP_ERR_NOT_FOUND;
+        if (!ok) {
+            return ESP_ERR_NOT_FOUND;
+        }
     }
     *next = c.index + (!cursor_end(&c) && !cursor_level(&c));
     return ESP_OK;
@@ -181,19 +205,27 @@ static esp_err_t decode_at(const ir_layout_t *layout, const ir_frame_t *frame, s
 
 esp_err_t ir_layout_decode(const ir_layout_t *layout, const ir_frame_t *frame, size_t offset, ir_bits_t *bits, size_t *next)
 {
-    if (!layout || !layout->steps || !frame || !bits || !next) return ESP_ERR_INVALID_ARG;
+    if (!layout || !layout->steps || !frame || !bits || !next) {
+        return ESP_ERR_INVALID_ARG;
+    }
     offset += offset & 1U;
     for (unsigned tries = 0; tries < IR_LAYOUT_SYNC_TRIES && offset < frame->count; ++tries, offset += 2) {
-        if (decode_at(layout, frame, offset, bits, next) == ESP_OK) return ESP_OK;
+        if (decode_at(layout, frame, offset, bits, next) == ESP_OK) {
+            return ESP_OK;
+        }
     }
     return ESP_ERR_NOT_FOUND;
 }
 
 static esp_err_t emit(emitter_t *e, int level, uint32_t duration_us)
 {
-    if (!e->frame->count && !level) return ESP_OK;
+    if (!e->frame->count && !level) {
+        return ESP_OK;
+    }
     esp_err_t err = ir_frame_push_level(e->frame, level, duration_us);
-    if (err == ESP_OK) e->elapsed += duration_us;
+    if (err == ESP_OK) {
+        e->elapsed += duration_us;
+    }
     return err;
 }
 
@@ -211,7 +243,9 @@ static esp_err_t emit_symbol(emitter_t *e, const ir_layout_t *layout, unsigned v
 
 esp_err_t ir_layout_encode(const ir_layout_t *layout, const ir_bits_t *bits, ir_frame_t *frame)
 {
-    if (!layout || !layout->steps || !bits || !frame) return ESP_ERR_INVALID_ARG;
+    if (!layout || !layout->steps || !bits || !frame) {
+        return ESP_ERR_INVALID_ARG;
+    }
     emitter_t e = {.frame = frame};
     unsigned width = symbol_bits(layout);
     uint16_t bit = 0;
@@ -235,7 +269,9 @@ esp_err_t ir_layout_encode(const ir_layout_t *layout, const ir_bits_t *bits, ir_
                     break;
                 }
                 unsigned value = 0;
-                for (unsigned b = 0; b < width; ++b) value = value << 1 | ir_bits_get(bits, bit++);
+                for (unsigned b = 0; b < width; ++b) {
+                    value = value << 1 | ir_bits_get(bits, bit++);
+                }
                 err = emit_symbol(&e, layout, value);
             }
             break;
@@ -251,7 +287,9 @@ uint16_t ir_layout_bit_count(const ir_layout_t *layout)
 {
     uint32_t count = 0;
     for (uint16_t i = 0; layout && i < layout->step_count; ++i) {
-        if (layout->steps[i].kind == IR_STEP_BITS) count += layout->steps[i].count;
+        if (layout->steps[i].kind == IR_STEP_BITS) {
+            count += layout->steps[i].count;
+        }
     }
     return count > UINT16_MAX ? UINT16_MAX : (uint16_t)count;
 }
@@ -267,11 +305,15 @@ size_t ir_layout_max_pulses(const ir_layout_t *layout)
 
 static uint32_t max_symbol_us(const ir_layout_t *layout)
 {
-    if (layout->coding == IR_CODING_BIPHASE) return 2U * layout->half_us;
+    if (layout->coding == IR_CODING_BIPHASE) {
+        return 2U * layout->half_us;
+    }
     uint32_t longest = 0;
     for (unsigned v = 0; v < 1U << symbol_bits(layout); ++v) {
         uint32_t us = (uint32_t)layout->symbols[v].mark_us + layout->symbols[v].space_us;
-        if (us > longest) longest = us;
+        if (us > longest) {
+            longest = us;
+        }
     }
     return longest;
 }
@@ -284,7 +326,9 @@ uint32_t ir_layout_max_duration_us(const ir_layout_t *layout)
         if (step->kind == IR_STEP_BITS) {
             elapsed += (uint64_t)step->count / symbol_bits(layout) * max_symbol_us(layout);
         } else if (step->kind == IR_STEP_PERIOD) {
-            if (elapsed < step->value_us) elapsed = step->value_us;
+            if (elapsed < step->value_us) {
+                elapsed = step->value_us;
+            }
         } else {
             elapsed += step->value_us;
         }
@@ -294,9 +338,13 @@ uint32_t ir_layout_max_duration_us(const ir_layout_t *layout)
 
 esp_err_t ir_layout_validate(const ir_layout_t *layout, bool decodable)
 {
-    if (!layout || !layout->steps || !layout->step_count || layout->coding > IR_CODING_BIPHASE) return ESP_ERR_INVALID_ARG;
+    if (!layout || !layout->steps || !layout->step_count || layout->coding > IR_CODING_BIPHASE) {
+        return ESP_ERR_INVALID_ARG;
+    }
     bool pair = layout->coding == IR_CODING_PAIR;
-    if (layout->symbol_bits > (pair ? IR_LAYOUT_SYMBOL_BITS_MAX : 1)) return ESP_ERR_INVALID_ARG;
+    if (layout->symbol_bits > (pair ? IR_LAYOUT_SYMBOL_BITS_MAX : 1)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     const ir_symbol_t *s = layout->symbols;
     unsigned width = symbol_bits(layout);
     unsigned count = 1U << width;
@@ -311,8 +359,12 @@ esp_err_t ir_layout_validate(const ir_layout_t *layout, bool decodable)
             separable &= mark_apart || durations_apart(s[i].space_us, s[j].space_us);
         }
     }
-    if (!pair) separable = !windows_overlap(layout->half_us, 2U * layout->half_us);
-    if (bad_symbols && ir_layout_bit_count(layout)) return ESP_ERR_INVALID_ARG;
+    if (!pair) {
+        separable = !windows_overlap(layout->half_us, 2U * layout->half_us);
+    }
+    if (bad_symbols && ir_layout_bit_count(layout)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     uint64_t elapsed = 0;
     uint32_t bits = 0;
     for (uint16_t i = 0; i < layout->step_count; ++i) {
@@ -320,25 +372,37 @@ esp_err_t ir_layout_validate(const ir_layout_t *layout, bool decodable)
         switch (step->kind) {
         case IR_STEP_MARK:
         case IR_STEP_SPACE:
-            if (!step->value_us || step->value_us > IR_FRAME_MAX_PULSE_US) return ESP_ERR_INVALID_ARG;
+            if (!step->value_us || step->value_us > IR_FRAME_MAX_PULSE_US) {
+                return ESP_ERR_INVALID_ARG;
+            }
             elapsed += step->value_us;
             break;
         case IR_STEP_BITS:
-            if (!step->count || step->count % width) return ESP_ERR_INVALID_ARG;
+            if (!step->count || step->count % width) {
+                return ESP_ERR_INVALID_ARG;
+            }
             /* With equal marks the last symbol needs a following mark to show its space. */
-            if (decodable && pair && !marks_apart && (i + 1 >= layout->step_count || layout->steps[i + 1].kind != IR_STEP_MARK)) return ESP_ERR_INVALID_ARG;
+            if (decodable && pair && !marks_apart && (i + 1 >= layout->step_count || layout->steps[i + 1].kind != IR_STEP_MARK)) {
+                return ESP_ERR_INVALID_ARG;
+            }
             bits += step->count;
             elapsed += (uint64_t)step->count / width * max_symbol_us(layout);
             break;
         case IR_STEP_PERIOD:
-            if (step->value_us <= elapsed || step->value_us > IR_FRAME_MAX_PULSE_US) return ESP_ERR_INVALID_ARG;
+            if (step->value_us <= elapsed || step->value_us > IR_FRAME_MAX_PULSE_US) {
+                return ESP_ERR_INVALID_ARG;
+            }
             elapsed = step->value_us;
             break;
         default:
             return ESP_ERR_INVALID_ARG;
         }
     }
-    if (bits > IR_BITS_MAX) return ESP_ERR_INVALID_SIZE;
-    if (decodable && bits && !separable) return ESP_ERR_INVALID_ARG;
+    if (bits > IR_BITS_MAX) {
+        return ESP_ERR_INVALID_SIZE;
+    }
+    if (decodable && bits && !separable) {
+        return ESP_ERR_INVALID_ARG;
+    }
     return ESP_OK;
 }

@@ -1,0 +1,5 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(qq_app_id, CLAW_IM_QQ_APP_ID_BYTES, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(qq_app_secret, CLAW_IM_QQ_SECRET_BYTES, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(qq_msg_type, 8, "0", SETTINGS_TEXT, 0, "0|2", 0, UINT32_MAX)
+SETTINGS_FIELD(qq_enabled, 8, "true", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)

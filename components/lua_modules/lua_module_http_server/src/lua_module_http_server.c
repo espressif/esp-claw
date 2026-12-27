@@ -15,12 +15,12 @@
 #include <sys/stat.h>
 
 #include "cJSON.h"
-#include "cap_lua.h"
+#include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "esp_log.h"
 #include "lauxlib.h"
 #include "freertos/FreeRTOS.h"
 #include "freertos/semphr.h"
-#include "freertos/queue.h"
 
 #define LUA_HTTP_SERVER_NAME             "http_server"
 #define LUA_HTTP_APP_MT                  "http_server.app"
@@ -52,7 +52,7 @@ typedef struct lua_http_app {
     lua_State *L;
     char app_id[LUA_HTTP_APP_ID_MAX];
     char static_root[LUA_HTTP_STATIC_ROOT_MAX];
-    QueueHandle_t queue;
+    claw_lua_event_queue_handle_t queue;
     lua_http_route_t routes[LUA_HTTP_MAX_ROUTES];
     size_t route_count;
     struct lua_http_app *next;
@@ -234,20 +234,23 @@ static void lua_http_complete_request(lua_http_request_t *req,
     }
 }
 
-static void lua_http_fail_pending(lua_http_app_t *app, const char *message)
+static void lua_http_request_drop_cb(void *item, void *user_ctx)
 {
-    lua_http_request_t *req = NULL;
+    (void)user_ctx;
+    lua_http_request_t *req = *(lua_http_request_t **)item;
+    lua_http_complete_request(req,
+                              ESP_ERR_INVALID_STATE,
+                              503,
+                              "text/plain; charset=utf-8",
+                              "Lua HTTP app stopped");
+}
 
+static void lua_http_fail_pending(lua_http_app_t *app)
+{
     if (!app || !app->queue) {
         return;
     }
-    while (xQueueReceive(app->queue, &req, 0) == pdTRUE) {
-        lua_http_complete_request(req,
-                                  ESP_ERR_INVALID_STATE,
-                                  503,
-                                  "text/plain; charset=utf-8",
-                                  message ? message : "Lua HTTP app stopped");
-    }
+    claw_lua_event_queue_close(app->queue);
 }
 
 static void lua_http_unregister_app(lua_http_app_t *app)
@@ -263,7 +266,7 @@ static void lua_http_unregister_app(lua_http_app_t *app)
     }
     lua_http_unlock();
 
-    lua_http_fail_pending(app, "Lua HTTP app stopped");
+    lua_http_fail_pending(app);
 }
 
 static lua_http_app_t *lua_http_check_app(lua_State *L, int index)
@@ -531,10 +534,9 @@ static void lua_http_dispatch_request(lua_http_app_t *app, lua_http_request_t *r
     status = lua_pcall(L, 1, 1, 0);
     if (status != LUA_OK) {
         const char *message = lua_tostring(L, -1);
-        ESP_LOGW(TAG, "callback failed app=%s path=%s: %s",
-                 app->app_id,
-                 req->path,
-                 message ? message : "unknown");
+        if (!claw_lua_runtime_stop_requested(L)) {
+            ESP_LOGW(TAG, "callback failed app=%s path=%s: %s", app->app_id, req->path, message ? message : "unknown");
+        }
         lua_http_complete_request(req,
                                   ESP_FAIL,
                                   500,
@@ -545,11 +547,6 @@ static void lua_http_dispatch_request(lua_http_app_t *app, lua_http_request_t *r
     }
     lua_http_set_response_from_lua(L, req, -1);
     lua_pop(L, 1);
-}
-
-static bool lua_http_runtime_stop_requested(lua_State *L)
-{
-    return cap_lua_runtime_stop_requested(L);
 }
 
 static int lua_http_app_gc(lua_State *L)
@@ -567,7 +564,8 @@ static int lua_http_app_gc(lua_State *L)
             }
         }
         if (app->queue) {
-            vQueueDelete(app->queue);
+            claw_lua_event_queue_delete(app->queue);
+            app->queue = NULL;
         }
         free(app);
         ud->app = NULL;
@@ -640,14 +638,20 @@ static int lua_http_app_serve_forever(lua_State *L)
     lua_http_request_t *req = NULL;
 
     app->serving = true;
-    while (app->active && !lua_http_runtime_stop_requested(L)) {
-        if (xQueueReceive(app->queue, &req, pdMS_TO_TICKS(200)) == pdTRUE && req) {
+    claw_lua_wait_source_t src = claw_lua_event_queue_source(app->queue);
+    while (app->active && !claw_lua_runtime_stop_requested(L)) {
+        if (claw_lua_event_queue_pop(app->queue, &req) && req) {
             lua_http_dispatch_request(app, req);
             req = NULL;
+            continue;
+        }
+        if (claw_lua_wait_one_try(L, &src, CLAW_LUA_WAIT_INFINITE) != CLAW_LUA_WAIT_READY) {
+            break;
         }
     }
     app->serving = false;
     lua_http_unregister_app(app);
+    claw_lua_runtime_check_interrupt(L);
     return 0;
 }
 
@@ -672,8 +676,14 @@ static int lua_http_app_new(lua_State *L)
     if (!app) {
         return luaL_error(L, "out of memory");
     }
-    app->queue = xQueueCreate(LUA_HTTP_QUEUE_LEN, sizeof(lua_http_request_t *));
-    if (!app->queue) {
+    const claw_lua_event_queue_config_t qcfg = {
+        .capacity = LUA_HTTP_QUEUE_LEN,
+        .item_size = sizeof(lua_http_request_t *),
+        .overflow = CLAW_LUA_EVENT_QUEUE_DROP_NEWEST,
+        .on_drop = lua_http_request_drop_cb,
+        .kind = "http_server.app",
+    };
+    if (claw_lua_event_queue_create(NULL, &qcfg, &app->queue) != ESP_OK) {
         free(app);
         return luaL_error(L, "failed to create request queue");
     }
@@ -687,7 +697,7 @@ static int lua_http_app_new(lua_State *L)
     lua_http_lock();
     if (lua_http_find_app_locked(app_id)) {
         lua_http_unlock();
-        vQueueDelete(app->queue);
+        claw_lua_event_queue_delete(app->queue);
         free(app);
         return luaL_error(L, "http_server app already exists: %s", app_id);
     }
@@ -728,9 +738,9 @@ int luaopen_http_server(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_http_server_register(void)
+esp_err_t lua_module_http_server_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module("http_server", luaopen_http_server);
+    return claw_lua_runtime_register_module(runtime, "http_server", luaopen_http_server, NULL, NULL);
 }
 
 static bool lua_http_extract_app_and_path(const char *uri,
@@ -944,7 +954,7 @@ esp_err_t lua_module_http_server_handle_api(httpd_req_t *req)
 
     lua_http_lock();
     app = lua_http_find_app_locked(app_id);
-    if (app && xQueueSend(app->queue, &call, 0) != pdTRUE) {
+    if (app && !claw_lua_event_queue_push(app->queue, &call)) {
         app = NULL;
         err = ESP_ERR_TIMEOUT;
     }
@@ -991,3 +1001,5 @@ esp_err_t lua_module_http_server_handle_api(httpd_req_t *req)
     free(call);
     return err;
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_http_server_desc, "http_server", lua_module_http_server_register);

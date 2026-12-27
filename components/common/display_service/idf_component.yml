@@ -1,6 +1,0 @@
-## IDF Component Manager Manifest File
-dependencies:
-  espressif/esp_lvgl_adapter: "*"
-  lvgl/lvgl:
-    version: ^9.5.0,<9.6.0
-    public: true

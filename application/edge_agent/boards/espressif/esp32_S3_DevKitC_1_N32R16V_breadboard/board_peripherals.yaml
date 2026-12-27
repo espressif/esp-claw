@@ -3,6 +3,7 @@ version: 1.0.0
 peripherals:
   - name: rmt_tx
     type: rmt
+    init_skip: true
     role: tx
     config:
       gpio_num: 38
@@ -21,6 +22,7 @@ peripherals:
 
   - name: i2c_master
     type: i2c
+    init_skip: true
     role: master
     config:
       port: 0
@@ -30,6 +32,7 @@ peripherals:
 
   - name: i2s_audio_out
     type: i2s
+    init_skip: true
     role: master
     format: pdm-out
     config:

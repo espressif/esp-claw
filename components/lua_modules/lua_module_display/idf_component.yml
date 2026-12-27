@@ -1,7 +1,13 @@
 ## IDF Component Manager Manifest File
 dependencies:
-  esp_painter:
-    path: ../../common/esp_painter
+  canvas2d:
+    path: ../../media/canvas2d
+
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
 
   display_service:
-    path: ../../common/display_service
+    path: ../../media/display_service
+
+  lua_module_image:
+    path: ../lua_module_image

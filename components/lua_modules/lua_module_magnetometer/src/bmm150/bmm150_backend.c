@@ -10,23 +10,35 @@
 static esp_err_t bmm150_create(lua_mag_backend_ctx_t *ctx, uint8_t address)
 {
     struct bmm150_dev *sensor = calloc(1, sizeof(*sensor));
-    if (!sensor) return ESP_ERR_NO_MEM;
+    if (!sensor) {
+        return ESP_ERR_NO_MEM;
+    }
     ctx->sensor = sensor;
     esp_err_t err = bmm150_interface_init_from_master_bus(sensor, ctx->master_bus, address, ctx->frequency);
-    if (err != ESP_OK) return err;
-    if (bmm150_init(sensor) != BMM150_OK || sensor->chip_id != BMM150_CHIP_ID) return ESP_FAIL;
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (bmm150_init(sensor) != BMM150_OK || sensor->chip_id != BMM150_CHIP_ID) {
+        return ESP_FAIL;
+    }
     struct bmm150_settings settings = {.pwr_mode = BMM150_POWERMODE_NORMAL, .preset_mode = BMM150_PRESETMODE_REGULAR};
-    if (bmm150_set_presetmode(&settings, sensor) != BMM150_OK || bmm150_set_op_mode(&settings, sensor) != BMM150_OK) return ESP_FAIL;
+    if (bmm150_set_presetmode(&settings, sensor) != BMM150_OK || bmm150_set_op_mode(&settings, sensor) != BMM150_OK) {
+        return ESP_FAIL;
+    }
     return ESP_OK;
 }
 
 static esp_err_t bmm150_destroy(lua_mag_backend_ctx_t *ctx)
 {
     struct bmm150_dev *sensor = ctx->sensor;
-    if (!sensor) return ESP_OK;
+    if (!sensor) {
+        return ESP_OK;
+    }
     if (sensor->intf_ptr) {
         esp_err_t err = bmm150_interface_deinit_device(sensor);
-        if (err != ESP_OK) return err;
+        if (err != ESP_OK) {
+            return err;
+        }
     }
     free(sensor);
     ctx->sensor = NULL;
@@ -36,7 +48,9 @@ static esp_err_t bmm150_destroy(lua_mag_backend_ctx_t *ctx)
 static esp_err_t bmm150_read_sample(lua_mag_backend_ctx_t *ctx, lua_mag_sample_t *out)
 {
     struct bmm150_mag_data data = {0};
-    if (bmm150_read_mag_data(&data, ctx->sensor) != BMM150_OK) return ESP_FAIL;
+    if (bmm150_read_mag_data(&data, ctx->sensor) != BMM150_OK) {
+        return ESP_FAIL;
+    }
     out->x = data.x;
     out->y = data.y;
     out->z = data.z;

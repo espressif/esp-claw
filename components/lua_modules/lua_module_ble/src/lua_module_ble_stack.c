@@ -6,8 +6,67 @@
 
 #include "lua_module_ble_priv.h"
 
+#include "claw_lua_module.h"
 #include "esp_timer.h"
 #include "nvs_flash.h"
+
+static bool lua_ble_host_sync_ready(void *ctx)
+{
+    (void)ctx;
+    portENTER_CRITICAL(&s_ble_rt.host_sync_lock);
+    bool ready = s_host_synced;
+    portEXIT_CRITICAL(&s_ble_rt.host_sync_lock);
+    return ready;
+}
+
+static void lua_ble_host_sync_bind(void *ctx, claw_lua_wait_node_t *node)
+{
+    (void)ctx;
+    claw_lua_waker_handle_t incoming = node ? node->waker : NULL;
+    if (incoming) {
+        claw_lua_waker_retain(incoming);
+    }
+    portENTER_CRITICAL(&s_ble_rt.host_sync_lock);
+    claw_lua_waker_handle_t old = s_ble_rt.host_sync_waker;
+    s_ble_rt.host_sync_waker = incoming;
+    portEXIT_CRITICAL(&s_ble_rt.host_sync_lock);
+    claw_lua_waker_release(old);
+}
+
+static void lua_ble_host_sync_unbind(void *ctx, claw_lua_wait_node_t *node)
+{
+    (void)ctx;
+    claw_lua_waker_handle_t expected = node ? node->waker : NULL;
+    claw_lua_waker_handle_t old = NULL;
+    portENTER_CRITICAL(&s_ble_rt.host_sync_lock);
+    if (!expected || s_ble_rt.host_sync_waker == expected) {
+        old = s_ble_rt.host_sync_waker;
+        s_ble_rt.host_sync_waker = NULL;
+    }
+    portEXIT_CRITICAL(&s_ble_rt.host_sync_lock);
+    claw_lua_waker_release(old);
+}
+
+static const claw_lua_wait_ops_t s_host_sync_wait_ops = {
+    .ready = lua_ble_host_sync_ready,
+    .bind = lua_ble_host_sync_bind,
+    .unbind = lua_ble_host_sync_unbind,
+};
+
+void lua_ble_host_sync_signal(void)
+{
+    portENTER_CRITICAL(&s_ble_rt.host_sync_lock);
+    s_host_synced = true;
+    claw_lua_waker_handle_t waker = s_ble_rt.host_sync_waker;
+    if (waker) {
+        claw_lua_waker_retain(waker);
+    }
+    portEXIT_CRITICAL(&s_ble_rt.host_sync_lock);
+    if (waker) {
+        claw_lua_waker_wake(waker);
+        claw_lua_waker_release(waker);
+    }
+}
 
 static void lua_ble_host_task(void *param)
 {
@@ -31,7 +90,7 @@ static int lua_ble_cccd_reserve_access_cb(uint16_t conn_handle,
     return BLE_ATT_ERR_UNLIKELY;
 }
 
-static esp_err_t lua_ble_stack_start(void);
+static esp_err_t lua_ble_stack_start(lua_State *L);
 static esp_err_t lua_ble_stack_stop(void);
 static esp_err_t lua_ble_stack_prepare(void);
 
@@ -188,7 +247,7 @@ int lua_ble_init(lua_State *L)
         return lua_ble_push_err_string(L, err);
     }
     ESP_LOGI(TAG, "[init]: start");
-    return lua_ble_push_ok_or_err(L, lua_ble_stack_start());
+    return lua_ble_push_ok_or_err(L, lua_ble_stack_start(L));
 }
 
 int lua_ble_deinit(lua_State *L)
@@ -335,12 +394,6 @@ static esp_err_t lua_ble_stack_prepare(void)
     if (err != ESP_OK) {
         return err;
     }
-    if (s_host_sync_sem == NULL) {
-        s_host_sync_sem = xSemaphoreCreateBinary();
-        if (s_host_sync_sem == NULL) {
-            return ESP_ERR_NO_MEM;
-        }
-    }
     if (s_host_exit_sem == NULL) {
         s_host_exit_sem = xSemaphoreCreateBinary();
         if (s_host_exit_sem == NULL) {
@@ -354,9 +407,16 @@ static esp_err_t lua_ble_stack_prepare(void)
         }
     }
     if (s_event_queue == NULL) {
-        s_event_queue = xQueueCreate(LUA_BLE_EVENT_QUEUE_LEN, sizeof(lua_ble_event_t *));
-        if (s_event_queue == NULL) {
-            return ESP_ERR_NO_MEM;
+        const claw_lua_event_queue_config_t qcfg = {
+            .capacity = LUA_BLE_EVENT_QUEUE_LEN,
+            .item_size = sizeof(lua_ble_event_t *),
+            .overflow = CLAW_LUA_EVENT_QUEUE_DROP_NEWEST,
+            .on_drop = lua_ble_event_drop_cb,
+            .kind = "ble.events",
+        };
+        err = claw_lua_event_queue_create(NULL, &qcfg, &s_event_queue);
+        if (err != ESP_OK) {
+            return err;
         }
     }
 
@@ -378,7 +438,7 @@ static void lua_ble_stack_delete_runtime_objects(void)
 {
     if (s_event_queue) {
         lua_ble_events_clear();
-        vQueueDelete(s_event_queue);
+        claw_lua_event_queue_delete(s_event_queue);
         s_event_queue = NULL;
     }
     if (s_disconnect_sem) {
@@ -389,10 +449,11 @@ static void lua_ble_stack_delete_runtime_objects(void)
         vSemaphoreDelete(s_host_exit_sem);
         s_host_exit_sem = NULL;
     }
-    if (s_host_sync_sem) {
-        vSemaphoreDelete(s_host_sync_sem);
-        s_host_sync_sem = NULL;
-    }
+    portENTER_CRITICAL(&s_ble_rt.host_sync_lock);
+    claw_lua_waker_handle_t old_waker = s_ble_rt.host_sync_waker;
+    s_ble_rt.host_sync_waker = NULL;
+    portEXIT_CRITICAL(&s_ble_rt.host_sync_lock);
+    claw_lua_waker_release(old_waker);
 }
 
 static void lua_ble_stack_reserve_cccd_cfg(void)
@@ -405,7 +466,7 @@ static void lua_ble_stack_reserve_cccd_cfg(void)
     int rc;
 
     for (int i = 0; i < LUA_BLE_GATTS_MAX_CHARS; i++) {
-        s_cccd_reserve_chrs[i] = (struct ble_gatt_chr_def){
+        s_cccd_reserve_chrs[i] = (struct ble_gatt_chr_def) {
             .uuid       = &s_cccd_reserve_chr_uuid.u,
             .access_cb  = lua_ble_cccd_reserve_access_cb,
             .flags      = BLE_GATT_CHR_F_NOTIFY | BLE_GATT_CHR_F_INDICATE,
@@ -413,7 +474,7 @@ static void lua_ble_stack_reserve_cccd_cfg(void)
     }
     memset(&s_cccd_reserve_chrs[LUA_BLE_GATTS_MAX_CHARS], 0, sizeof(s_cccd_reserve_chrs[0]));
 
-    s_cccd_reserve_svcs[0] = (struct ble_gatt_svc_def){
+    s_cccd_reserve_svcs[0] = (struct ble_gatt_svc_def) {
         .type            = BLE_GATT_SVC_TYPE_PRIMARY,
         .uuid            = &s_cccd_reserve_svc_uuid.u,
         .characteristics = s_cccd_reserve_chrs,
@@ -426,7 +487,7 @@ static void lua_ble_stack_reserve_cccd_cfg(void)
     }
 }
 
-static esp_err_t lua_ble_stack_start(void)
+static esp_err_t lua_ble_stack_start(lua_State *L)
 {
     esp_err_t err;
     int rc;
@@ -466,12 +527,22 @@ static esp_err_t lua_ble_stack_start(void)
         return ESP_FAIL;
     }
 
+    portENTER_CRITICAL(&s_ble_rt.host_sync_lock);
     s_host_synced = false;
+    portEXIT_CRITICAL(&s_ble_rt.host_sync_lock);
     nimble_port_freertos_init(lua_ble_host_task);
     s_host_task_started = true;
 
-    if (xSemaphoreTake(s_host_sync_sem, pdMS_TO_TICKS(LUA_BLE_HOST_SYNC_TIMEOUT_MS)) != pdTRUE) {
+    const claw_lua_wait_source_t sync_src = {
+        .ops = &s_host_sync_wait_ops,
+        .ctx = &s_ble_rt,
+    };
+    claw_lua_wait_result_t wait_res = claw_lua_wait_one_try(L, &sync_src, LUA_BLE_HOST_SYNC_TIMEOUT_MS);
+    if (wait_res != CLAW_LUA_WAIT_READY) {
         err = lua_ble_stack_stop();
+        if (wait_res == CLAW_LUA_WAIT_STOPPED) {
+            claw_lua_runtime_check_interrupt(L);
+        }
         if (err == LUA_BLE_ERR_REBOOT_REQUIRED) {
             return err;
         }
@@ -513,7 +584,7 @@ static esp_err_t lua_ble_stack_stop(void)
             ret = err;
         } else {
             bool host_exit_timeout = s_host_exit_sem &&
-                xSemaphoreTake(s_host_exit_sem, pdMS_TO_TICKS(LUA_BLE_HOST_EXIT_TIMEOUT_MS)) != pdTRUE;
+                                     xSemaphoreTake(s_host_exit_sem, pdMS_TO_TICKS(LUA_BLE_HOST_EXIT_TIMEOUT_MS)) != pdTRUE;
             if (host_exit_timeout) {
                 ESP_LOGW(TAG, "[deinit]: host task exit wait timed out");
                 s_stack_unrecoverable = true;
@@ -550,4 +621,3 @@ static esp_err_t lua_ble_stack_stop(void)
     }
     return ret;
 }
-

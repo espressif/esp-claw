@@ -1,12 +1,7 @@
--- BLE module entry point for Agent calls (Phase 1C).
+-- BLE module entry point for Agent calls.
 --
 -- This script initialises NimBLE, starts connectable Legacy Advertising, and
 -- runs an event loop until the Lua runtime requests a stop.
---
--- Usage:
---   lua --run --path builtin/skills/ble/scripts/start_ble.lua
---
--- Configuration: edit the table below before running.
 
 local CONFIG = {
     device_name     = "esp-claw",

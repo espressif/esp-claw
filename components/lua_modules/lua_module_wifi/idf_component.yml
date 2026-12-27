@@ -1,0 +1,7 @@
+dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+    require: public
+  wifi_manager:
+    path: ../../network/wifi_manager
+    require: public

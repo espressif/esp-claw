@@ -1,0 +1,7 @@
+dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+    require: public
+  claw_utils:
+    path: ../../foundation/claw_utils
+    require: public

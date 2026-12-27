@@ -23,57 +23,59 @@ bool http_server_path_is_safe(const char *path)
     return path && path[0] == '/' && strstr(path, "..") == NULL;
 }
 
+static int hex_digit(char c)
+{
+    if (c >= '0' && c <= '9') {
+        return c - '0';
+    }
+    if (c >= 'A' && c <= 'F') {
+        return c - 'A' + 10;
+    }
+    return c >= 'a' && c <= 'f' ? c - 'a' + 10 : -1;
+}
+
+// Decode directly into the destination. Only query strings treat '+' as a space.
+static esp_err_t url_decode(const char *src, size_t length, char *dst, size_t capacity, bool query)
+{
+    const char *end = src + length;
+    size_t used = 0;
+    while (src < end) {
+        if (used + 1 >= capacity) {
+            return ESP_ERR_INVALID_SIZE;
+        }
+        char c = *src++;
+        if (c == '%' && end - src >= 2) {
+            int hi = hex_digit(src[0]), lo = hex_digit(src[1]);
+            if (hi >= 0 && lo >= 0) {
+                c = (char)((hi << 4) | lo);
+                if (!query && !c) {
+                    return ESP_ERR_INVALID_ARG;
+                }
+                src += 2;
+            }
+        } else if (query && c == '+') {
+            c = ' ';
+        }
+        dst[used++] = c;
+    }
+    dst[used] = '\0';
+    return ESP_OK;
+}
+
 void http_server_url_decode_inplace(char *value)
 {
-    if (!value) {
-        return;
+    if (value) {
+        size_t length = strlen(value);
+        url_decode(value, length, value, length + 1, true);
     }
+}
 
-    char *src = value;
-    char *dst = value;
-    while (*src) {
-        if (src[0] == '%' && src[1] && src[2]) {
-            char hi = src[1];
-            char lo = src[2];
-            uint8_t decoded = 0;
-
-            if (hi >= '0' && hi <= '9') {
-                decoded = (uint8_t)(hi - '0') << 4;
-            } else if (hi >= 'A' && hi <= 'F') {
-                decoded = (uint8_t)(hi - 'A' + 10) << 4;
-            } else if (hi >= 'a' && hi <= 'f') {
-                decoded = (uint8_t)(hi - 'a' + 10) << 4;
-            } else {
-                *dst++ = *src++;
-                continue;
-            }
-
-            if (lo >= '0' && lo <= '9') {
-                decoded |= (uint8_t)(lo - '0');
-            } else if (lo >= 'A' && lo <= 'F') {
-                decoded |= (uint8_t)(lo - 'A' + 10);
-            } else if (lo >= 'a' && lo <= 'f') {
-                decoded |= (uint8_t)(lo - 'a' + 10);
-            } else {
-                *dst++ = *src++;
-                continue;
-            }
-
-            *dst++ = (char)decoded;
-            src += 3;
-            continue;
-        }
-
-        if (*src == '+') {
-            *dst++ = ' ';
-            src++;
-            continue;
-        }
-
-        *dst++ = *src++;
+esp_err_t http_server_uri_path_copy(const char *uri, char *path, size_t path_size)
+{
+    if (!path_size) {
+        return ESP_ERR_INVALID_SIZE;
     }
-
-    *dst = '\0';
+    return url_decode(uri, strcspn(uri, "?#"), path, path_size, false);
 }
 
 esp_err_t http_server_query_get(httpd_req_t *req, const char *key, char *value, size_t value_size)

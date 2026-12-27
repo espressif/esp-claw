@@ -5,7 +5,7 @@ devices:
     sub_type: gpio
     config:
       peripherals:
-        - name: gpio_sd_power
+        - gpio_name: gpio_sd_power
           active_level: 0
 
   # On-board WS2812 status LED. Schematic net: GPIO37.
@@ -62,15 +62,14 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      dac_max_channel: 2
-      dac_channel_mask: "11"
-      mclk_enabled: false
+      dac_cfg:
+        ref_enable: true
     peripherals:
-      - name: gpio_pa_control
+      - pa_name: gpio_pa_control
         gain: 6
         active_level: 1
-      - name: i2s_audio_out
-      - name: i2c_master
+      - i2s_name: i2s_audio_out
+      - i2c_name: i2c_master
         address: 0x20
         frequency: 400000
 
@@ -82,14 +81,13 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 4
-      adc_channel_mask: "0111"
-      adc_channel_labels: ['NA', 'RE', 'FR', 'FL'] # MSB ~ LSB
-      adc_init_gain: 0
-      mclk_enabled: false
+      adc_cfg:
+        label: [FL, FR, RE, NA]
+      dac_cfg:
+        ref_enable: true
     peripherals:
-      - name: i2s_audio_in
-      - name: i2c_master
+      - i2s_name: i2s_audio_in
+      - i2c_name: i2c_master
         address: 0x20
         frequency: 400000
 
@@ -190,7 +188,7 @@ devices:
           mirror_x: false
           mirror_y: false
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: [0x28]  # GT1151 8-bit I2C address, from 7-bit 0x14
 
   # DVP camera interface. SCCB shares i2c_master with audio/touch.
@@ -218,5 +216,5 @@ devices:
           data_io_6: 52
           data_io_7: 53
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         frequency: 100000

@@ -1,13 +1,20 @@
 idf_component_register(
     SRCS
         "src/lua_module_system.c"
+        "src/system_info.c"
+        "src/system_power.c"
+        "src/system_tasks.c"
+        "src/system_theme.c"
+        "src/system_controls.c"
     INCLUDE_DIRS
         "src"
     REQUIRES
-        cap_lua
-        esp_netif
+        claw_lua_runtime
+        claw_utils
+        esp_app_format
+        esp_hw_support
         esp_timer
-        esp_wifi
         freertos
         heap
+        spi_flash
 )

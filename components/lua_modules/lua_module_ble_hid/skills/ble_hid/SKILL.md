@@ -1,12 +1,7 @@
 ---
 {
   "name": "ble_hid",
-  "description": "Operate ESP-Claw BLE HID: start HID advertising and send media/keyboard/mouse actions.",
-  "metadata": {
-    "cap_groups": [
-     "cap_lua"
-    ]
-  }
+  "description": "Operate ESP-Claw BLE HID: start HID advertising and send media/keyboard/mouse actions."
 }
 ---
 

@@ -24,7 +24,7 @@ devices:
         flags:
           sio_mode: true                 # Single line mode
         peripherals:
-          - name: spi_display                  # SPI peripheral for LCD communication
+          - spi_name: spi_display              # SPI peripheral for LCD communication
 
       lcd_panel_config:
         reset_gpio_num: -1
@@ -53,7 +53,7 @@ devices:
           mirror_x: true
           mirror_y: true
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: 0x2a
 
   - name: imu_sensor
@@ -103,10 +103,10 @@ devices:
     config:
       dac_enabled: true
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
         tx_aux_out_io: 8
         tx_aux_out_invert: true
-      - name: gpio_pa_control
+      - pa_name: gpio_pa_control
         gain: 6
         active_level: 1
 

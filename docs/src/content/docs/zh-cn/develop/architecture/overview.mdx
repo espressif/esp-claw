@@ -1,0 +1,87 @@
+---
+title: 架构总览
+description: ESP-Claw 的分层设计、核心抽象边界、源码目录归属与 LikeC4 交互架构图。
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+ESP-Claw 采用 **“Rust Agent 推理核心 + ESP-IDF 原生服务 + 统一 Lua 工作流运行时”** 三层架构，在有限的嵌入式内存与算力下兼顾大模型灵活性与本地确定性执行。
+
+## 整体架构图
+
+```d2
+direction: right
+
+ingress: "IM / Web / Console / Scheduler / Hardware" {
+  shape: rectangle
+}
+router: "Event Router\n(Bounded Queue & Rules)" {
+  shape: rectangle
+}
+agent: "Rust Agent Core\n(Session / Memory / Tools)" {
+  shape: rectangle
+}
+lua: "Lua 5.5 Runtime\n(lua_exec / lua_run / lua_jobs)" {
+  shape: rectangle
+}
+services: "C Native Services & Hardware\n(IM / HTTP / MCP / Scheduler / Board)" {
+  shape: rectangle
+}
+
+ingress -> router: "Typed Events"
+router -> lua: "run_script (Deterministic)"
+router -> agent: "agent_input (Dynamic AI)"
+agent -> lua: "3 Fixed Lua Tools"
+lua -> services: "Typed Modules (require)"
+agent -> router: "out_message"
+router -> ingress: "im_send"
+```
+
+## 核心概念边界：为什么这样分层？
+
+| 层级 | 核心职责 | 生命周期与拥有者 | 主要交互方式 |
+| --- | --- | --- | --- |
+| **Rust Agent Core** | 会话 Actor、上下文拼装、LLM 请求、工具循环、记忆与子 Agent | 由应用服务持有，常驻运行时 | 通过 `claw_agent.h` C ABI 与固件交互 |
+| **C 原生服务** | 持有持久状态（IM 网关、Event Router、调度器、MCP、App 服务、硬件句柄） | 由应用组合根创建、启停与释放 | 提供明确 C 接口，向 Lua 模块出借借用句柄 |
+| **Lua 模块** | 向脚本暴露类型化 API（`agent`、`im`、`storage`、`http`、硬件驱动等） | 运行时启动前注册，启动后冻结 | 脚本通过 `require("name")` 调用 |
+| **Lua 脚本 / 规则** | 确定性业务编排与毫秒级本地事件响应 | 存储于 DATA，支持热更新与重载 | 由模型工具、Router、App 或 Console 触发 |
+| **Skill** | 向 Agent 按需加载说明文本、参数约定与可复用脚本 | 仅读入上下文，**不增加工具或权限** | 由 Rust Skill 目录统一扫描与激活 |
+| **Device App** | 带 `launcher.json` 的独立交互应用（如独占屏幕的 UI 应用） | 由原生 App 服务通过 Launcher / MCP 启停 | 运行在独立 Lua 任务中，退出自动释放硬件 |
+
+## 仓库源码地图
+
+```text
+application/edge_agent/                 # 主固件应用与 boards/；main/ 为组合根
+application/mcp_server_point/           # 独立轻量 MCP 服务端应用
+agent-framework/crates/                 # Rust Agent Core、记忆、工具、Skill 与 C ABI
+components/
+├── foundation/                         # 基础工具、路径、生命周期、NVS 与硬件注册表
+├── runtime/                            # Lua 运行时、Agent 宿主服务与 App 注册表
+├── network/                            # Wi-Fi、传输与协议客户端
+├── media/                              # 音频、显示、摄像头与渲染管线
+├── ui/                                 # LVGL System UI、Launcher 与串口 Console
+├── build_support/                      # Lua 资源与 Skill 打包构建支持
+├── compat/                             # 外部依赖适配覆盖
+└── lua_modules/                        # 50 个类型化 Lua 模块、驱动与配套文档
+docs/                                   # 中英文双语官方文档站
+pages/architecture/                     # LikeC4 交互式架构模型与本地查看器
+```
+
+- 目录分组仅表示源码归属，不代表独立操作系统进程或服务实例。
+- 更细粒度的 Rust workspace 工程文档见 <LinkToSource relativePath="agent-framework/docs/README.md" />。
+
+## 交互式架构图（LikeC4）
+
+仓库中的 <LinkToSource relativePath="pages/architecture/" /> 维护了完整交互式 LikeC4 视图（本地预览与校验命令见 [参与贡献与开发路线图](@lang/develop/contributing#维护交互架构图likec4)），包含以下 9 个核心视角：
+
+| 视图 | 涵盖内容 |
+| --- | --- |
+| 系统总览 | 用户、IM 平台、浏览器、MCP 客户端、ESP-Claw、LLM 与硬件 |
+| 组件归属 | 八个组件目录、共享基础层、Lua 模块与 Rust 实现边界 |
+| 运行时模块 | 应用组合根装配、借用句柄、事件桥接与 Agent 调用链 |
+| Agent 消息流程 | 默认 IM 文本输入、3 个 Lua 工具调用与完整结果输出 |
+| Web IM 流程 | 经会话接口提交输入、流式文字、可折叠过程与历史同步 |
+| 事件与自动化 | 调度器、时间同步回调、显式发布事件与 Router 动作 |
+| App 与 Skill | 独立 App 注册表、共享 Rust Skill 注册表与商店包存储 |
+| 存储分层 | SYSTEM、DATA、NVS、各自读写者与受限结果文件 |
+| 构建与资源打包 | 板级覆盖、组件资源收集、生成的 Skills 与独立 DATA 种子 |

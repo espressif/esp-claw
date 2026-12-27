@@ -10,12 +10,8 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      dac_max_channel: 2
-      dac_channel_mask: "11"
-      dac_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
 
   # PDM microphone: board manager owns i2s_audio_in (pdm-in on I2S0)
   - name: audio_adc
@@ -25,12 +21,8 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 1
-      adc_channel_mask: "1"
-      adc_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
 
   # OV3660 over DVP 8-bit (pins from DFR1154 Arduino CameraWebServer example)
   - name: camera
@@ -65,7 +57,7 @@ devices:
           data_io_14: -1
           data_io_15: -1
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         frequency: 100000
 
   # On-board status LED (GPIO3, active-low)
@@ -76,7 +68,7 @@ devices:
       active_level: 0
       default_level: 1
     peripherals:
-      - name: gpio_led_r
+      - gpio_name: gpio_led_r
 
   # Infrared fill light (GPIO47, active-high)
   - name: ir_led
@@ -86,7 +78,7 @@ devices:
       active_level: 1
       default_level: 0
     peripherals:
-      - name: gpio_ir_led
+      - gpio_name: gpio_ir_led
 
   # microSD over SPI (DFR1154 Arduino examples: CS=10, MOSI=11, MISO=13, SCK=12)
   - name: fs_sdcard
@@ -101,4 +93,4 @@ devices:
         cs_gpio_num: 10
         frequency: SDMMC_FREQ_DEFAULT
     peripherals:
-      - name: spi_sdcard
+      - spi_name: spi_sdcard

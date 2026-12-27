@@ -21,7 +21,7 @@ devices:
       output_io_level_mask: [0, 0, 0, 0, 0, 0, 0, 0, 0, 0]
       input_io_mask: NULL
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: [0xb0]
 
   - name: axp2101_power_manager
@@ -41,14 +41,9 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      dac_max_channel: 1
-      dac_channel_mask: "1"
-      dac_init_gain: 0
-      # Audio processing settings
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_out
-      - name: i2c_master
+      - i2s_name: i2s_audio_out
+      - i2c_name: i2c_master
         address: 0x6c
         frequency: 400000
 
@@ -58,12 +53,11 @@ devices:
     version: default
     config:
       adc_enabled: true
-      adc_max_channel: 4
-      adc_channel_mask: "0011"
-      adc_init_gain: 0
+      adc_cfg:
+        label: [FL, FR, NA, NA]
     peripherals:
-      - name: i2s_audio_in
-      - name: i2c_master
+      - i2s_name: i2s_audio_in
+      - i2c_name: i2c_master
         address: 0x80
         frequency: 400000
 
@@ -110,7 +104,7 @@ devices:
           reset_active_high: true
 
     peripherals:
-      - name: spi_master
+      - spi_name: spi_master
 
   # Touch Panel Configuration
   - name: lcd_touch
@@ -131,5 +125,5 @@ devices:
         x_max: 320
         y_max: 240
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: [0x70]

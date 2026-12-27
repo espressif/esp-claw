@@ -1,2 +1,14 @@
 ## IDF Component Manager Manifest File
-dependencies: {}
+dependencies:
+  claw_lua_runtime:
+    path: ../../runtime/claw_lua_runtime
+    require: public
+  espressif/esp_board_manager:
+    version: ^0.7.6
+    # It drives chip peripherals only; linux builds skip the board table lookup.
+    rules:
+      - if: "target != linux"
+  espressif/touch_button_sensor:
+    version: ^0.3.0
+  espressif/touch_sensor_lowlevel:
+    version: ^1.0.2

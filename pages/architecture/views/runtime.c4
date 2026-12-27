@@ -1,0 +1,27 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  dynamic view runtime {
+    variant sequence
+    title '展开 · Agent 如何工作'
+    description 'host 负责 Session 与回复目标，Rust 负责推理。这里折叠 C ABI 和应用回调；每次 OUTPUT_END 交付一段聚合文本，同一 turn 可多次输出。历史持久化与输出流是独立交互。'
+    order 4
+
+    esp.runtime.agent_host -> esp.rust.core '通过 C ABI 提交输入'
+    esp.rust.core -> esp.rust.memory '读取上下文'
+    esp.rust.core -> llm '请求推理'
+    llm -> esp.rust.core '返回结果'
+    parallel {
+      esp.rust.core -> esp.rust.memory '持久化历史'
+      esp.rust.core -> esp.runtime.agent_host 'OUTPUT_END：交付本次输出'
+    }
+
+    include esp.runtime.agent_host with { title '会话入口'; description 'agent_host'; technology ''; navigateTo agent_admission }
+    include esp.rust.core with { title 'Agent 执行'; description 'Rust 推理循环'; technology ''; navigateTo tool_execution }
+    include esp.rust.memory with { title '历史与记忆'; description ''; technology ''; navigateTo storage }
+    include llm with { title 'LLM 服务'; description ''; technology ''; navigateTo context }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+}

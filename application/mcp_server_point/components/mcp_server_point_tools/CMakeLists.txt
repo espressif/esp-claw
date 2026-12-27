@@ -1,10 +1,1 @@
-idf_component_register(
-    SRCS
-        "cap_mcp_lua.c"
-    INCLUDE_DIRS
-        "."
-    PRIV_REQUIRES
-        cap_mcp_server
-        cap_lua
-        mcp_mdns
-)
+idf_component_register(SRCS "mcp_point_tools.c" INCLUDE_DIRS "." REQUIRES lua_module_mcp_server claw_utils)

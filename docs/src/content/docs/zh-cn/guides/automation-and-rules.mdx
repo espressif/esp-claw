@@ -1,0 +1,102 @@
+---
+title: 自动化规则与定时任务
+description: 使用 Event Router 规则、自定义事件发布与 Scheduler 定时调度实现本地与云边协同自动化。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import { Code } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+import RouterRulesSchema from '@/assets/router_rules.schema.json?raw';
+
+ESP-Claw 通过 **Event Router** 处理所有入站消息、定时器触发、Wi‑Fi 状态变化与自定义事件：命中确定性规则可直接执行本地 Lua 脚本，无需唤醒大模型；其余消息则交给 Agent 处理并回传 IM。
+
+## 规则文件与默认行为
+
+规则保存在 DATA 的 `router_rules/router_rules.json`（有序 JSON 数组）。若文件缺失，系统启动时从只读恢复种子 <LinkToSource relativePath="application/edge_agent/fatfs_image/system/.recovery/router_rules/router_rules.json" /> 复制默认规则；若文件损坏，启动会将其移至 `router_rules.json.corrupt` 并恢复默认规则，而 `router --reload` 会拒绝加载并保留当前规则。
+
+默认规则完成三件事：消费 `/session` 命令（运行 `/system/router_scripts/im_session_command.lua`）、将普通 IM 消息送入 `agent_input`、以及将 Agent 完整输出（`source="agent"`, `event_type="out_message"`）通过 `im_send` 发回原聊天。
+
+```json
+{
+  "id": "agent_out_message",
+  "enabled": true,
+  "consume_on_match": true,
+  "match": { "source": "agent", "event_type": "out_message" },
+  "actions": [{ "type": "im_send", "input": { "message": "{{event.text}}" } }]
+}
+```
+
+## 编写匹配条件与动作
+
+### 规则字段与匹配规则
+
+- **必填字段**：`id` 与非空 `actions` 数组。
+- **可选字段**：`description`、`enabled`（默认 `true`）、`consume_on_match`（默认 `false`，为 `true` 时执行完本规则即停止向下匹配）、`ack`（仅诊断文本，不发送消息）、`vars`、`match`。
+- **匹配字段**：`event_type`、`event_key`、`source`、`channel`、`chat_id`、`content_type`、`text`、`text_match_rule`。省略或空字符串表示通配；message 事件的 `event_key` 为 `text`，其他事件取 `message_id` 或 `event_id`。
+- **文本匹配模式**：`text_match_rule` 默认为 `exact`；设为 `prefix` 时会跳过开头空白并要求前缀后为空白或结束，同时通过 `{{match.remainder}}` 暴露剩余文本（例如 `/session` 不会误匹配 `/sessionnew`）。
+
+### 支持的动作类型
+
+| 动作 `type` | 输入字段与行为 |
+| --- | --- |
+| `agent_input` | `{text, session_id?, request_id?}`；默认使用宿主上下文，以 Rust actor 接纳为完成 |
+| `im_send` | `{message, channel?, chat_id?, message_id?, event_type?, link_url?, link_label?}` |
+| `run_script` | `{path, args?, timeout_ms?}`；运行本地 Lua 脚本，超时为正整数且最大 30 秒 |
+| `emit_event` | 类型化事件，必须包含 `source` 与 `event_type` |
+| `drop` | 无输入，立即丢弃并终止事件处理 |
+
+- 动作按顺序执行，任一动作失败会停止后续动作（除非显式设置 `"fail_open": true`）。
+- 模板可引用 `event.*`、`vars.*`、`rule.id`、`match.text`、`match.rule` 与 `match.remainder`：整值占位符（如 `"{{event.payload}}"`）保留 JSON 类型，拼接字符串仅接受标量。
+
+## 通过 Lua 管理规则与发布事件
+
+### 动态增删改查规则
+
+```lua
+local router = require("router")
+return router.list()
+```
+
+常用操作包括 `list`、`get`、`add`、`insert_before(rule, before_rule_id)`、`update`、`remove`、`reload`、`snapshot` / `replace`（基于 revision 的乐观并发替换）以及 `result(event_id)`。修改后立即持久化，无需重启。
+
+### 发布自定义事件
+
+```lua
+local receipt, err = require("event_publisher").publish({
+  source = "sensor",
+  event_type = "sample",
+  message_id = "temperature",
+  payload = { celsius = 23.5 },
+})
+if not receipt then return nil, err end
+return receipt -- { status = "accepted", event_id = ... }
+```
+
+- 除自定义事件外，Wi‑Fi 站点连上网络时系统会自动发布 `source="wifi", event_type="connected"`（载荷 `{ssid, ip}`），断开时发布一次 `event_type="disconnected"`（载荷 `{reason}`），`event_key` 均为 `sta`。
+- Agent 执行过程还会发出 `agent_stage`（已完成工具调用）与 `agent_event`（生命周期/usage），可按需编写规则订阅。
+
+## 定时任务调度（Scheduler）
+
+`require("scheduler")` 管理持久化的定时任务（保存在 DATA `scheduler/schedules.json`，检查点保存在 NVS），到期后向 Event Router 发布 `source="scheduler"` 事件：
+
+```lua
+return require("scheduler").add({
+  id = "heartbeat",
+  kind = "interval",
+  interval_ms = 60000,
+  event_type = "schedule",
+  text = "Check sensors",
+  max_runs = 10,
+})
+```
+
+- **支持三种调度类型**：`once`（单次时间戳）、`interval`（固定毫秒间隔）与五字段 `cron`（支持列表 `0,30`、步长 `*/15`、范围 `9-17/2`、英文缩写 `mon-fri` 及 `@daily`/`@hourly` 等宏，按设备本地时区计算）。
+- 错过的 tick 在重启后不会自动补跑；不确定结果的任务记为错误，需显式手动 `trigger` 或更新。
+
+<Aside type="tip">
+  调试规则时可在串口使用 `router --rules`、`router --last`、`router --emit-message` 与 `router --emit-trigger`，详见 [Console CLI](@lang/reference/console-cli)。底层容量限制与安全隔离请看 [事件总线与路由引擎](@lang/develop/architecture/event-router)。
+</Aside>
+
+## Router Rules JSON Schema
+
+<Code code={RouterRulesSchema} lang="json" />

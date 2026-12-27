@@ -1,0 +1,11 @@
+idf_component_register(
+    SRCS
+        "src/lua_module_settings.c"
+    INCLUDE_DIRS
+        "src"
+    REQUIRES
+        claw_lua_runtime
+        espressif__cjson
+        esp_timer
+        settings
+)

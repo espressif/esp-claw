@@ -1,0 +1,35 @@
+[package]
+name = "claw-sandbox"
+authors = ["Finn(Ziheng) Sheng <zsheng2@ncsu.edu>", "Finn(Ziheng) Sheng <robcholz00@gmail.com>"]
+version = "0.1.0"
+edition = "2021"
+description = "Sandbox filesystem: confines agent file access to a fixed set of virtual roots (/sandbox, /shared, /system) and rejects any path outside them"
+
+[lib]
+name = "claw_sandbox"
+# Pure-Rust rlib bundled (with the other logic crates) into the single `claw_rt`
+# staticlib that the firmware links.
+crate-type = ["rlib"]
+
+[dependencies]
+claw-interface = { path = "../claw-interface" }
+thiserror = "2"
+
+[dev-dependencies]
+# Hermetic in-memory ClawFs double for host-target sandbox tests.
+claw-interface = { path = "../claw-interface" }
+# Ergonomic error handling for the host dev workflow `sandbox_demo` example.
+anyhow = "1"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+arithmetic_side_effects = "deny"

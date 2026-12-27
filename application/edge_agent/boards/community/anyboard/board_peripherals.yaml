@@ -4,6 +4,7 @@ peripherals:
   # I2C Configuration (SCL=IO40, SDA=IO39)
   - name: i2c_master
     type: i2c
+    init_skip: true
     role: master
     config:
       port: 0

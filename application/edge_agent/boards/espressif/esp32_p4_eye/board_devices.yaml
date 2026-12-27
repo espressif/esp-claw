@@ -11,11 +11,8 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 1
-      adc_channel_mask: "1"
-      adc_init_gain: 0
     peripherals:
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
 
   - name: fs_sdcard
     type: fs_fat
@@ -64,13 +61,13 @@ devices:
         vendor_config: NULL
 
     peripherals:
-    - name: spi_display
+    - spi_name: spi_display
 
   - name: lcd_brightness
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight
 
   - name: camera
     type: camera
@@ -82,9 +79,9 @@ devices:
         pwdn_io: -1
         dont_init_ldo: true
     peripherals:
-      - name: "i2c_master"
+      - i2c_name: "i2c_master"
         frequency: 100000
-      - name: ldo_mipi
+      - ldo_name: ldo_mipi
 
   # Rotary encoder knob (GPIO48=A, GPIO47=B, GPIO2=button)
   - name: knob

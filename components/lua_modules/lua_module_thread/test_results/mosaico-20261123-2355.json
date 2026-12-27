@@ -1,0 +1,630 @@
+{
+  "board": "ESP-Mosaico (ESP32-S31)",
+  "idf_commit": "0dbf385b4a1ca51336b1961d9ce440f75cc0cb9f",
+  "timezone": "Asia/Shanghai",
+  "validation_application_sha256": "ea319639dde54dda4c50504aa0b2cbb3a3746863d6b27f8cf9da6c23d3d3749c",
+  "initial_application_sha256": "079d236d3ead83457284505a3520ad1b2a81fa1250f928b957349959327cb2ce",
+  "configuration": {
+    "cpu_mhz": 320,
+    "tick_hz": 1000,
+    "ordinary_job_slots": 4,
+    "lua_job_family_budget_bytes": 524288
+  },
+  "measurements": {
+    "round_trip_unit": "microseconds",
+    "short_message_round_trips_per_case": 10000,
+    "ui_latency": "synthetic LVGL enqueue to start of the owning Lua callback in microseconds",
+    "pcm_format": "16000 Hz, one channel, 16 bits per sample, 640 bytes per block"
+  },
+  "schedule": [
+    "endpoint and frame ownership",
+    "offline App Store install and cancel",
+    "isolated round trips and soft cancellation",
+    "PCM with JPEG relay, then PCM with UI and public commands",
+    "PCM alone and a two-second reader pause"
+  ],
+  "frame_source": "Two 58,020-byte, 640x480 JPEG buffers loaded from a SYSTEM file. The test probe compares native addresses and lengths in each VM.",
+  "jobs": {
+    "inventory": {
+      "status": "done",
+      "elapsed_ms": 225,
+      "value": {
+        "image": "native",
+        "audio": "native",
+        "camera": false,
+        "app": "native",
+        "lvgl": "native",
+        "thread": "native"
+      }
+    },
+    "endpoint": {
+      "status": "done",
+      "elapsed_ms": 148,
+      "value": {
+        "stale_oversize": "closed",
+        "binary": true,
+        "full_then_cancel": true,
+        "generations": 2
+      }
+    },
+    "lease": {
+      "status": "done",
+      "elapsed_ms": 103,
+      "value": {
+        "cases": 2,
+        "returned": 4
+      }
+    },
+    "quick": {
+      "status": "done",
+      "elapsed_ms": 2117,
+      "value": {
+        "receiver_peak": 2,
+        "offered_fps": 20,
+        "frame_bytes": 58020,
+        "width": 640,
+        "address_checks": 80,
+        "elapsed_ms": 2001,
+        "producer_peak": 2,
+        "height": 480,
+        "fps": 19.990005493164062,
+        "pool_frames": 2,
+        "roundtrips": 40
+      }
+    },
+    "bench": {
+      "status": "done",
+      "elapsed_ms": 29206,
+      "value": [
+        {
+          "bytes": 32,
+          "p50_us": 22,
+          "internal_before": 217667,
+          "peak_queued": 1,
+          "cold_us": 129,
+          "backing_allocations": 0,
+          "p99_us": 41,
+          "count": 10000,
+          "psram_after": 9907608,
+          "psram_before": 9906516,
+          "mode": "c_to_c",
+          "internal_after": 215615,
+          "roundtrips_per_second": 43772.48828125
+        },
+        {
+          "bytes": 32,
+          "p50_us": 160,
+          "internal_before": 217635,
+          "p99_us": 380,
+          "backing_allocations": 0,
+          "peak_queued": 1,
+          "cold_us": 53293,
+          "count": 10000,
+          "psram_after": 9892672,
+          "psram_before": 9852564,
+          "mode": "c_to_lua",
+          "internal_after": 217635,
+          "roundtrips_per_second": 5485.439453125
+        },
+        {
+          "bytes": 32,
+          "p50_us": 1947,
+          "internal_before": 217647,
+          "p99_us": 2145,
+          "backing_allocations": 0,
+          "peak_queued": 1,
+          "cold_us": 59695,
+          "count": 10000,
+          "psram_after": 9842400,
+          "psram_before": 9833172,
+          "mode": "lua_to_lua",
+          "internal_after": 217647,
+          "roundtrips_per_second": 701.7860717773438
+        },
+        {
+          "bytes": 32,
+          "p50_us": 225,
+          "internal_before": 217371,
+          "p99_us": 337,
+          "cold_us": 56873,
+          "peak_queued": 1,
+          "backing_allocations": 20000,
+          "count": 10000,
+          "psram_after": 9881480,
+          "psram_before": 9842036,
+          "mode": "thread_sync",
+          "internal_after": 217371,
+          "roundtrips_per_second": 4172.1357421875
+        },
+        {
+          "bytes": 512,
+          "p50_us": 25,
+          "internal_before": 216315,
+          "peak_queued": 1,
+          "cold_us": 333,
+          "backing_allocations": 0,
+          "p99_us": 46,
+          "count": 10000,
+          "psram_after": 9892976,
+          "psram_before": 9895284,
+          "mode": "c_to_c",
+          "internal_after": 214263,
+          "roundtrips_per_second": 37468.05859375
+        },
+        {
+          "bytes": 512,
+          "p50_us": 104,
+          "internal_before": 217635,
+          "p99_us": 1345,
+          "backing_allocations": 0,
+          "peak_queued": 1,
+          "cold_us": 52780,
+          "count": 10000,
+          "psram_after": 9818736,
+          "psram_before": 9831192,
+          "mode": "c_to_lua",
+          "internal_after": 208979,
+          "roundtrips_per_second": 4057.0322265625
+        },
+        {
+          "bytes": 512,
+          "p50_us": 286,
+          "internal_before": 208979,
+          "p99_us": 1948,
+          "backing_allocations": 0,
+          "peak_queued": 1,
+          "cold_us": 49502,
+          "count": 10000,
+          "psram_after": 9837432,
+          "psram_before": 9827932,
+          "mode": "lua_to_lua",
+          "internal_after": 208979,
+          "roundtrips_per_second": 2796.432373046875
+        },
+        {
+          "bytes": 512,
+          "p50_us": 274,
+          "internal_before": 207755,
+          "p99_us": 793,
+          "cold_us": 59081,
+          "peak_queued": 1,
+          "backing_allocations": 20000,
+          "count": 10000,
+          "psram_after": 9799788,
+          "psram_before": 9826840,
+          "mode": "thread_sync",
+          "internal_after": 205703,
+          "roundtrips_per_second": 3227.4775390625
+        }
+      ]
+    },
+    "cancel": {
+      "status": "done",
+      "elapsed_ms": 7123,
+      "value": {
+        "samples": 100,
+        "p99_us": 6381,
+        "p50_us": 1552
+      }
+    },
+    "store": {
+      "status": "done",
+      "elapsed_ms": 6775,
+      "value": {
+        "installed": {
+          "app_id": "ipc_validation_4a057e",
+          "revision": "b1439be3",
+          "timing": {
+            "commit_us": 380987,
+            "http_us": 1056558
+          },
+          "action": "install"
+        },
+        "cancelled": {
+          "timing": {
+            "commit_us": 0,
+            "http_us": 680304
+          },
+          "cancel_to_terminal_us": 1135653
+        },
+        "removed": true
+      }
+    },
+    "relay": {
+      "status": "done",
+      "elapsed_ms": 600115,
+      "value": {
+        "receiver_peak": 2,
+        "offered_fps": 20,
+        "frame_bytes": 58020,
+        "width": 640,
+        "address_checks": 24000,
+        "elapsed_ms": 600001,
+        "producer_peak": 2,
+        "height": 480,
+        "fps": 19.999967575073242,
+        "pool_frames": 2,
+        "roundtrips": 12000
+      }
+    },
+    "peer": {
+      "status": "done",
+      "elapsed_ms": 125,
+      "value": {
+        "status": "replied",
+        "value": "peer"
+      }
+    },
+    "pcm": {
+      "status": "done",
+      "elapsed_ms": 1801943,
+      "value": {
+        "received_bytes": 57600000,
+        "blocks": 90000,
+        "slow_consumer_dropped_bytes": 58240,
+        "dropped_bytes": 0
+      }
+    }
+  },
+  "router": {
+    "errors": 0,
+    "receipts": 1
+  },
+  "first_observation_utc": "2026-11-23T15:55:34+00:00",
+  "finished_observation_utc": "2026-11-23T16:26:56+00:00",
+  "initial_ui": {
+    "status": "failed",
+    "elapsed_ms": 498043,
+    "error": {
+      "code": "execution_failed",
+      "message": "/system/apps/ipc_ui_test/main.lua:42: {\"path\":\"/system/apps/ipc_ui_test/progress.lua\",\"job_id\":\"1bda6a19ea4d8529\",\"correlation_id\":\"\",\"error\":{\"message\":\"not enough memory\",\"path\":\"/system/apps/ipc_ui_test/progress.lua\",\"code\":\"execution_failed\"},\"elapsed_ms\":497912,\"name\":\"\",\"log_truncated\":true,\"status\":\"failed\",\"exclusive\":\"\",\"tool_call_id\":\"\",\"log_next_seq\":\"378176\"}\nstack traceback:\n\t[C]: in global 'assert'\n\t/system/apps/ipc_ui_test/main.lua:42: in main chunk\n\t[C]: in ?",
+      "traceback": "/system/apps/ipc_ui_test/main.lua:42: {\"path\":\"/system/apps/ipc_ui_test/progress.lua\",\"job_id\":\"1bda6a19ea4d8529\",\"correlation_id\":\"\",\"error\":{\"message\":\"not enough memory\",\"path\":\"/system/apps/ipc_ui_test/progress.lua\",\"code\":\"execution_failed\"},\"elapsed_ms\":497912,\"name\":\"\",\"log_truncated\":true,\"status\":\"failed\",\"exclusive\":\"\",\"tool_call_id\":\"\",\"log_next_seq\":\"378176\"}\nstack traceback:\n\t[C]: in global 'assert'\n\t/system/apps/ipc_ui_test/main.lua:42: in main chunk\n\t[C]: in ?",
+      "traceback_truncated": false,
+      "path": "/system/apps/ipc_ui_test/main.lua"
+    }
+  },
+  "supplemental": {
+    "application_sha256": "34105ea54d2b0c476cc252d4b33eebfed528b4b12917f7c528b42154091366be",
+    "schedule": [
+      "20 Hz GPTimer interrupt signal",
+      "public command lifecycle and background display permissions",
+      "two more independent short-message benchmark runs",
+      "ten-minute UI retry with a 610-second microphone capture and a two-second reader pause"
+    ],
+    "hardware_timer": {
+      "err": "ESP_OK",
+      "alarms": 100,
+      "in_isr": 100,
+      "lua_wakeups": 100
+    },
+    "public_commands": {
+      "offline": "not_running",
+      "wrong_rule": "denied",
+      "wrong_source": "denied",
+      "duplicate": "busy",
+      "foreign_replace": "busy",
+      "queued": 8,
+      "overflow": "full",
+      "before_exit": "pending",
+      "queued_on_exit": "not_delivered",
+      "dequeued_on_exit": "unknown",
+      "new_instance": true
+    },
+    "jobs": {
+      "ui": {
+        "status": "done",
+        "elapsed_ms": 600198,
+        "value": {
+          "peer": true,
+          "progress": 60000,
+          "touch_p99_us": 986,
+          "ui_sampled_peak_kib": 150.56640625,
+          "expected_touches": 6000,
+          "retained_latency_samples": 61,
+          "router": true,
+          "touches": 6000,
+          "all_delivered": true,
+          "worker_sampled_peak_kib": 316.6103515625
+        }
+      },
+      "bg": {
+        "status": "done",
+        "elapsed_ms": 148,
+        "value": {
+          "child_denied": true,
+          "root_denied": true
+        }
+      },
+      "peer": {
+        "status": "done",
+        "elapsed_ms": 126,
+        "value": {
+          "status": "replied",
+          "value": "peer"
+        }
+      },
+      "pcm": {
+        "status": "done",
+        "elapsed_ms": 611997,
+        "value": {
+          "received_bytes": 19520000,
+          "blocks": 30500,
+          "slow_consumer_dropped_bytes": 58880,
+          "dropped_bytes": 0
+        }
+      },
+      "bench_a": {
+        "status": "done",
+        "elapsed_ms": 24200,
+        "value": [
+          {
+            "bytes": 32,
+            "p50_us": 21,
+            "internal_before": 218583,
+            "peak_queued": 1,
+            "cold_us": 130,
+            "backing_allocations": 0,
+            "p99_us": 40,
+            "count": 10000,
+            "psram_after": 9949656,
+            "psram_before": 9950208,
+            "mode": "c_to_c",
+            "internal_after": 216531,
+            "roundtrips_per_second": 44762.95703125
+          },
+          {
+            "bytes": 32,
+            "p50_us": 162,
+            "internal_before": 218555,
+            "p99_us": 364,
+            "backing_allocations": 0,
+            "peak_queued": 1,
+            "cold_us": 43965,
+            "count": 10000,
+            "psram_after": 9922252,
+            "psram_before": 9890352,
+            "mode": "c_to_lua",
+            "internal_after": 218551,
+            "roundtrips_per_second": 5429.46533203125
+          },
+          {
+            "bytes": 32,
+            "p50_us": 270,
+            "internal_before": 218163,
+            "p99_us": 581,
+            "backing_allocations": 0,
+            "peak_queued": 1,
+            "cold_us": 50452,
+            "count": 10000,
+            "psram_after": 9867808,
+            "psram_before": 9875320,
+            "mode": "lua_to_lua",
+            "internal_after": 218163,
+            "roundtrips_per_second": 3176.733154296875
+          },
+          {
+            "bytes": 32,
+            "p50_us": 159,
+            "internal_before": 217515,
+            "p99_us": 2103,
+            "cold_us": 52135,
+            "peak_queued": 1,
+            "backing_allocations": 20000,
+            "count": 10000,
+            "psram_after": 9899716,
+            "psram_before": 9856532,
+            "mode": "thread_sync",
+            "internal_after": 215043,
+            "roundtrips_per_second": 1079.4586181640625
+          },
+          {
+            "bytes": 512,
+            "p50_us": 25,
+            "internal_before": 216267,
+            "peak_queued": 1,
+            "cold_us": 319,
+            "backing_allocations": 0,
+            "p99_us": 46,
+            "count": 10000,
+            "psram_after": 9906324,
+            "psram_before": 9898388,
+            "mode": "c_to_c",
+            "internal_after": 214215,
+            "roundtrips_per_second": 37506.5625
+          },
+          {
+            "bytes": 512,
+            "p50_us": 169,
+            "internal_before": 217203,
+            "p99_us": 413,
+            "backing_allocations": 0,
+            "peak_queued": 1,
+            "cold_us": 42561,
+            "count": 10000,
+            "psram_after": 9894824,
+            "psram_before": 9835136,
+            "mode": "c_to_lua",
+            "internal_after": 215151,
+            "roundtrips_per_second": 5241.48828125
+          },
+          {
+            "bytes": 512,
+            "p50_us": 274,
+            "internal_before": 208547,
+            "p99_us": 643,
+            "backing_allocations": 0,
+            "peak_queued": 1,
+            "cold_us": 44530,
+            "count": 10000,
+            "psram_after": 9837760,
+            "psram_before": 9828200,
+            "mode": "lua_to_lua",
+            "internal_after": 208547,
+            "roundtrips_per_second": 3113.670166015625
+          },
+          {
+            "bytes": 512,
+            "p50_us": 304,
+            "internal_before": 207131,
+            "p99_us": 871,
+            "cold_us": 49455,
+            "peak_queued": 1,
+            "backing_allocations": 20000,
+            "count": 10000,
+            "psram_after": 9778040,
+            "psram_before": 9831396,
+            "mode": "thread_sync",
+            "internal_after": 207131,
+            "roundtrips_per_second": 2907.914306640625
+          }
+        ]
+      },
+      "bench_b": {
+        "status": "done",
+        "elapsed_ms": 26655,
+        "value": [
+          {
+            "bytes": 32,
+            "p50_us": 21,
+            "internal_before": 208003,
+            "peak_queued": 1,
+            "cold_us": 139,
+            "backing_allocations": 0,
+            "p99_us": 41,
+            "count": 10000,
+            "psram_after": 9896676,
+            "psram_before": 9888596,
+            "mode": "c_to_c",
+            "internal_after": 205951,
+            "roundtrips_per_second": 44806.48046875
+          },
+          {
+            "bytes": 32,
+            "p50_us": 162,
+            "internal_before": 208355,
+            "p99_us": 438,
+            "backing_allocations": 0,
+            "peak_queued": 1,
+            "cold_us": 42282,
+            "count": 10000,
+            "psram_after": 9845972,
+            "psram_before": 9832124,
+            "mode": "c_to_lua",
+            "internal_after": 208451,
+            "roundtrips_per_second": 5442.92919921875
+          },
+          {
+            "bytes": 32,
+            "p50_us": 271,
+            "internal_before": 208455,
+            "p99_us": 1964,
+            "backing_allocations": 0,
+            "peak_queued": 1,
+            "cold_us": 48174,
+            "count": 10000,
+            "psram_after": 9837208,
+            "psram_before": 9834044,
+            "mode": "lua_to_lua",
+            "internal_after": 217111,
+            "roundtrips_per_second": 2954.73095703125
+          },
+          {
+            "bytes": 32,
+            "p50_us": 216,
+            "internal_before": 216839,
+            "p99_us": 330,
+            "cold_us": 58285,
+            "peak_queued": 1,
+            "backing_allocations": 20000,
+            "count": 10000,
+            "psram_after": 9877148,
+            "psram_before": 9829896,
+            "mode": "thread_sync",
+            "internal_after": 214787,
+            "roundtrips_per_second": 4350.59716796875
+          },
+          {
+            "bytes": 512,
+            "p50_us": 25,
+            "internal_before": 215779,
+            "peak_queued": 1,
+            "cold_us": 323,
+            "backing_allocations": 0,
+            "p99_us": 46,
+            "count": 10000,
+            "psram_after": 9886244,
+            "psram_before": 9869168,
+            "mode": "c_to_c",
+            "internal_after": 213727,
+            "roundtrips_per_second": 37842.80859375
+          },
+          {
+            "bytes": 512,
+            "p50_us": 172,
+            "internal_before": 217099,
+            "p99_us": 372,
+            "backing_allocations": 0,
+            "peak_queued": 1,
+            "cold_us": 49798,
+            "count": 10000,
+            "psram_after": 9848808,
+            "psram_before": 9822184,
+            "mode": "c_to_lua",
+            "internal_after": 216259,
+            "roundtrips_per_second": 5131.8212890625
+          },
+          {
+            "bytes": 512,
+            "p50_us": 1917,
+            "internal_before": 216259,
+            "p99_us": 2087,
+            "backing_allocations": 0,
+            "peak_queued": 1,
+            "cold_us": 52722,
+            "count": 10000,
+            "psram_after": 9830232,
+            "psram_before": 9833308,
+            "mode": "lua_to_lua",
+            "internal_after": 217099,
+            "roundtrips_per_second": 796.72021484375
+          },
+          {
+            "bytes": 512,
+            "p50_us": 257,
+            "internal_before": 215875,
+            "p99_us": 1446,
+            "cold_us": 44207,
+            "peak_queued": 1,
+            "backing_allocations": 20000,
+            "count": 10000,
+            "psram_after": 9783020,
+            "psram_before": 9825096,
+            "mode": "thread_sync",
+            "internal_after": 213823,
+            "roundtrips_per_second": 3189.337890625
+          }
+        ]
+      }
+    },
+    "router": {
+      "errors": 0,
+      "receipts": 1
+    },
+    "finished_observation_utc": "2026-11-23T16:40:44+00:00"
+  },
+  "restored_application_sha256": "079d236d3ead83457284505a3520ad1b2a81fa1250f928b957349959327cb2ce",
+  "restored_device": {
+    "board_id": "esp-mosaico",
+    "project_name": "edge_agent",
+    "chip_target": "esp32s31",
+    "firmware_mode": "normal",
+    "crash_count": 0,
+    "crash_loop_triggered": false
+  },
+  "restored_system_image_sha256": "14497f2c018a8d6d8fe1cce40bf9fdff2aa9206cdcf122be4eba83bd2e56dcb1",
+  "iris_updated_partitions": [
+    "partition table (0x8000)",
+    "main_app (0x210000)",
+    "system (0x810000)"
+  ]
+}

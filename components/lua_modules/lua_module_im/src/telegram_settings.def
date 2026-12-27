@@ -1,0 +1,3 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(tg_bot_token, CLAW_IM_TELEGRAM_TOKEN_BYTES, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(telegram_enabled, 8, "true", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)

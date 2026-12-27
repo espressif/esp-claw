@@ -5,7 +5,7 @@
 
 """
 Package firmware build outputs into per-board tar.gz archives with metadata JSON.
-Replaces merge_bin.py — no binary merging, preserves individual partition files.
+Individual partition files are preserved; nothing is merged into one binary.
 """
 
 import csv

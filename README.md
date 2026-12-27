@@ -23,17 +23,17 @@
 
   <a href="https://esp-claw.com/en/">Home</a>
   |
-  <a href="https://esp-claw.com/en/tutorial/">Docs</a>
+  <a href="https://esp-claw.com/en/get-started/">Docs</a>
   |
   <a href="https://esp-claw.com/en/flash/">Online Flashing</a>
   |
-  <a href="https://esp-claw.com/en/reference-project/build-from-source/">Build from Source</a>
+  <a href="https://esp-claw.com/en/develop/build-from-source/">Build from Source</a>
   |
   <a href="./README_CN.md">简体中文</a>
 
 </div>
 
-**ESP-Claw** is Espressif's **Chat Coding** AI agent framework for IoT devices. It defines device behavior through conversation and completes the full loop of sensing, decision-making, and execution locally on Espressif chips. Inspired by the OpenClaw concept and reimplemented in C, ESP-Claw is lightweight, intelligent, and continuously evolving. With just an ESP32-series chip that costs only a few dollars, you can experience what makes ESP-Claw so nimble.
+**ESP-Claw** is Espressif's **Chat Coding** AI agent framework for IoT devices. It defines device behavior through conversation and completes the full loop of sensing, decision-making, and execution locally on Espressif chips. Inspired by OpenClaw and built with a **Rust Agent Core**, **ESP-IDF C native services**, and a unified **Lua 5.5 workflow runtime**, ESP-Claw is lightweight, responsive, and continuously evolving on ESP32-series chips.
 
 <div align="center">
   <img alt="From traditional IoT to Edge Agent" src="./docs/static/from-traditional-iot-to-edge-agent.webp" width="90%" />
@@ -146,9 +146,7 @@ ESP-Claw now supports a wide range of development boards based on ESP32-S3, ESP3
   </a>
 </div>
 
-You can also build ESP-Claw locally. Please refer to the [local build documentation](https://esp-claw.com/en/tutorial/) for board adaptation, building, and flashing. Boards not listed above, as well as chips like the ESP32-P4, can also be supported through local builds and flashing.
-
-You can find practical examples in our [documentation](https://esp-claw.com/en/tutorial/).
+You can also build ESP-Claw locally. Please refer to the [Build from Source guide](https://esp-claw.com/en/develop/build-from-source/) for board selection, menuconfig, building, and flashing, or explore the [documentation](https://esp-claw.com/en/get-started/) for guides, Lua scripting, Skills, Apps, and architecture references.
 
 ### Supported Platforms
 
@@ -174,9 +172,10 @@ ESP-Claw is still under active development. Feel free to open an issue to report
 
 [Click here to view our TODO List (in Chinese)](https://fcn5wbhnyubf.feishu.cn/wiki/SRlgwWUYei4WmykU8uMcUtzTnFf?table=tblWSgzWcyW7jv7B&view=vewaP9B0KX) and vote for the features or issues you care about. That helps us prioritize them sooner.
 
-## Security
+## Contributing & Security
 
-ESP-Claw is not currently included in the Espressif Bug Bounty Program. Responsible vulnerability reports remain highly valued, but no monetary reward is promised or guaranteed under this policy.
+- **Contributing**: See [CONTRIBUTING.md](./CONTRIBUTING.md) for guidelines on firmware changes, Rust `agent-framework/` development, board ports, Skills Lab, and documentation checks.
+- **Security**: See [SECURITY.md](./SECURITY.md). ESP-Claw is not currently included in the Espressif Bug Bounty Program; responsible vulnerability reports remain highly valued, with no monetary reward promised or guaranteed under this policy.
 
 ## 📷 Follow Us
 

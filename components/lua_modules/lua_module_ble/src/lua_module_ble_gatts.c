@@ -59,8 +59,8 @@ typedef struct {
     uint8_t char_count;
     uint8_t desc_count;
     struct ble_gatt_svc_def *svc_defs;
-    struct ble_gatt_chr_def (*chr_defs)[LUA_BLE_GATTS_MAX_CHARS + 1];
-    struct ble_gatt_dsc_def (*dsc_defs)[LUA_BLE_GATTS_MAX_DESCRIPTORS + 1];
+    struct ble_gatt_chr_def(*chr_defs)[LUA_BLE_GATTS_MAX_CHARS + 1];
+    struct ble_gatt_dsc_def(*dsc_defs)[LUA_BLE_GATTS_MAX_DESCRIPTORS + 1];
 } lua_ble_gatts_runtime_t;
 
 static lua_ble_gatts_runtime_t s_gatts_rt;
@@ -191,7 +191,7 @@ static void lua_ble_gatts_parse_rollback(uint8_t char_count, uint8_t desc_count)
 static bool lua_ble_gatts_is_hex_string(const char *s)
 {
     for (; *s; s++) {
-        if (!isxdigit((unsigned char)*s)) {
+        if (!isxdigit((unsigned char) * s)) {
             return false;
         }
     }
@@ -212,10 +212,10 @@ static int lua_ble_gatts_normalize_uuid(lua_State *L, const char *uuid_str, ble_
         if (*p == '-') {
             continue;
         }
-        if (!isxdigit((unsigned char)*p) || hex_len >= sizeof(hex) - 1) {
+        if (!isxdigit((unsigned char) * p) || hex_len >= sizeof(hex) - 1) {
             return luaL_error(L, "invalid UUID: %s", uuid_str);
         }
-        hex[hex_len++] = (char)tolower((unsigned char)*p);
+        hex[hex_len++] = (char)tolower((unsigned char) * p);
     }
     hex[hex_len] = '\0';
     if (hex_len == 4 || hex_len == 8) {
@@ -655,7 +655,7 @@ static int lua_ble_gatts_access_dsc(uint16_t conn_handle, uint16_t attr_handle,
 }
 
 static int lua_ble_gatts_parse_descriptor_identity(lua_State *L, int dsc_index, uint8_t parent_chr,
-                                                  lua_ble_gatts_descriptor_t *dsc)
+                                                   lua_ble_gatts_descriptor_t *dsc)
 {
     char uuid_norm[LUA_BLE_UUID_STR_MAX];
 
@@ -678,7 +678,7 @@ static int lua_ble_gatts_parse_descriptor_identity(lua_State *L, int dsc_index, 
 }
 
 static int lua_ble_gatts_parse_descriptor_flags(lua_State *L, int dsc_index,
-                                               lua_ble_gatts_descriptor_t *dsc, uint16_t *att_flags)
+                                                lua_ble_gatts_descriptor_t *dsc, uint16_t *att_flags)
 {
     bool read = false;
     bool write = false;
@@ -687,7 +687,7 @@ static int lua_ble_gatts_parse_descriptor_flags(lua_State *L, int dsc_index,
                                     &dsc->read_encrypted, &dsc->write_encrypted,
                                     &dsc->read_authenticated, &dsc->write_authenticated);
     if ((dsc->read_authenticated || dsc->write_authenticated) &&
-        !lua_ble_smp_allows_authenticated_access()) {
+            !lua_ble_smp_allows_authenticated_access()) {
         return lua_ble_push_err_string(L, "ble_smp_invalid_config");
     }
     if (read || dsc->read_encrypted || dsc->read_authenticated) {
@@ -793,7 +793,7 @@ static int lua_ble_gatts_parse_characteristic_flags(lua_State *L, int chr_index,
         return rc;
     }
     if ((chr->read_authenticated || chr->write_authenticated) &&
-        !lua_ble_smp_allows_authenticated_access()) {
+            !lua_ble_smp_allows_authenticated_access()) {
         return lua_ble_push_err_string(L, "ble_smp_invalid_config");
     }
     if (read || chr->read_encrypted || chr->read_authenticated) {
@@ -888,7 +888,7 @@ static int lua_ble_gatts_parse_characteristic(lua_State *L, int chr_index, uint8
     }
 
     struct ble_gatt_chr_def *def =
-        &s_gatts_chr_defs[service_index][s_gatts_services[service_index].chr_count];
+            &s_gatts_chr_defs[service_index][s_gatts_services[service_index].chr_count];
     memset(def, 0, sizeof(*def));
     def->uuid = &chr->uuid.u;
     def->access_cb = lua_ble_gatts_access_chr;
@@ -901,7 +901,7 @@ static int lua_ble_gatts_parse_characteristic(lua_State *L, int chr_index, uint8
     s_gatts_char_count++;
     return 0;
 
-fail:
+    fail:
     heap_caps_free(chr->value);
     chr->value = NULL;
     chr->value_len = 0;
@@ -1053,7 +1053,7 @@ static int lua_ble_gatts_find_char(lua_State *L, const char *service_id, const c
     if (ident_len == 4 || ident_len == 8 || ident_len == 32 || ident_len == 36) {
         bool could_be_uuid = true;
         for (const char *p = identifier; *p; p++) {
-            if (*p != '-' && !isxdigit((unsigned char)*p)) {
+            if (*p != '-' && !isxdigit((unsigned char) * p)) {
                 could_be_uuid = false;
                 break;
             }
@@ -1273,10 +1273,10 @@ static int lua_ble_gatts_prepare_send(lua_State *L, bool indicate, uint8_t *conn
     conn_handle = s_conns[*conn_index].conn_handle;
     lua_ble_runtime_unlock();
     if (((*chr)->read_encrypted || (*chr)->write_encrypted ||
-         (*chr)->read_authenticated || (*chr)->write_authenticated) &&
-        lua_ble_gatts_check_security(conn_handle,
-                                     (*chr)->read_encrypted || (*chr)->write_encrypted,
-                                     (*chr)->read_authenticated || (*chr)->write_authenticated) != 0) {
+            (*chr)->read_authenticated || (*chr)->write_authenticated) &&
+            lua_ble_gatts_check_security(conn_handle,
+                                         (*chr)->read_encrypted || (*chr)->write_encrypted,
+                                         (*chr)->read_authenticated || (*chr)->write_authenticated) != 0) {
         return lua_ble_push_err_string(L, "ble_smp_security_failed");
     }
     return 0;
@@ -1340,7 +1340,7 @@ static int lua_ble_gatts_send_payload(lua_State *L, bool indicate, uint8_t conn_
         last_rc = rc;
         os_mbuf_free_chain(om);
         if (attempt < LUA_BLE_NOTIFY_SEND_RETRY_MAX) {
-            vTaskDelay(pdMS_TO_TICKS(10));
+            claw_lua_sleep_ms(L, 10);
         }
     }
     lua_pop(L, 1);

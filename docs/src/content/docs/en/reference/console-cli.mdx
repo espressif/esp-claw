@@ -1,0 +1,78 @@
+---
+title: Console CLI
+description: Serial REPL commands for sessions, LLM prompts, Lua jobs, file transfers, Skills, Router, Wi-Fi, and hardware maps.
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+Connect your board via USB and open `idf.py monitor`, `minicom`, or the built-in console of the [Online Flasher](@lang/flash) to access the `edge_agent` prompt (default `app> `).
+
+<Aside type="tip" title="Can see logs but cannot type commands?">
+  - On boards with both UART and USB-Serial-JTAG ports, switch to the other USB connector.
+  - On single-USB boards, flash a `Serial JTAG` firmware variant or change `Channel for console output` via [Build from Source](@lang/develop/build-from-source).
+</Aside>
+
+## Sessions & LLM Prompts
+
+| Command | Behavior |
+| --- | --- |
+| `session new` | Create and switch to a new ephemeral console session (not restored on reboot) |
+| `session <id>` | Switch to a console-created numeric session ID (closes prior stream) |
+| `session` | Show the active console session |
+| `ask <text>` | Submit a turn to the active session; reply to approval prompts with `respond <answer>` |
+| `ask_once <text>` | Run an isolated single-turn session and delete it afterward (cancels on approval prompts) |
+
+Console retains up to **32 sessions**, 16 queued events / 128 KiB copies, and a 32 KiB default full-output limit (`ask` fails without valid LLM configuration; see [Configuration & Kconfig](@lang/reference/configuration)).
+
+## Lua Commands
+
+```sh
+lua exec 'return {ok=true}'
+lua run <absolute_path> '{}'
+lua jobs
+lua jobs <id_or_name>
+lua tail <id> 0 4096
+lua stop <id> 1000
+```
+
+- `lua exec` waits up to 10 seconds and keeps a job receipt for `lua jobs` if still running.
+- `lua run` returns immediately with a job ID (requires an absolute path and JSON args); `lua stop` signals cooperative cancellation without force-killing tasks.
+
+## Serial Text Transfers (`file write` / `file read`)
+
+```sh
+file write debug/demo.lua
+file read debug/demo.lua
+```
+
+- Run `file write <path>` (relative paths resolve under DATA and create missing parent directories), paste raw text without escaping, then press **Ctrl-D** (`0x04`) to save or **Ctrl-C** to abort.
+- Streams through a 256-byte buffer normalizing CRLF to LF (bypassing the 512-byte CLI line limit). Disable local echo and configure a ~1 ms/byte paste delay in your terminal to prevent UART FIFO drops.
+- Power loss or errors can leave `.cli-tmp` or `.cli-bak` files that must be cleaned up before overwriting. `file read` outputs raw file contents with no extra line numbers or trailing newline.
+
+## Skills & Automation (`skill` / `router`)
+
+| Command | Action |
+| --- | --- |
+| `skill` / `skill --reload` | List the shared Skill catalog / rescan DATA and SYSTEM Skills |
+| `router --reload` | Reload `router_rules.json` (rejects invalid JSON and keeps active rules) |
+| `router --rules` | Print active router rules |
+| `router --last` | Inspect the latest router execution result |
+| `router --emit-message` / `router --emit-trigger` | Inject minimal test events into the Router |
+
+Legacy `auto_reload`, `auto_rules`, `auto_rule`, `auto_last`, `auto_add_rule`, `auto_update_rule`, `auto_delete_rule`, `auto_emit_message`, and `auto_emit_trigger` commands also invoke the native Router directly without a 4 KiB output cap.
+
+## Hardware Map (`hwmap`)
+
+```sh
+hwmap
+hwmap query gpio:1
+hwmap query bus:i2c0
+hwmap query device:display_lcd
+```
+
+- `EXCLUSIVE` allows 1 claim while `SHARED` allows multiple; `USERS` shows active holders, `CLAIM` shows ticket IDs, and idle entries show `(free)`.
+- Flash, PSRAM, and the serial console itself are not managed by the hardware registry.
+
+## Wi‑Fi & Other Commands
+
+Depending on build options, `wifi` (`wifi --status`, `wifi --scan`, `wifi --set --ssid ... --password ...`) and `scheduler` commands are also available. Run `help` in Console to list all commands enabled in your firmware.

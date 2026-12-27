@@ -1,0 +1,41 @@
+---
+title: Hardware Setup
+description: Minimum chip requirements, supported board options, and choosing your onboarding path.
+---
+
+import { CardGrid, Aside } from '@astrojs/starlight/components';
+import { LinkCard } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+## Minimum Hardware Requirements
+
+ESP-Claw requires **at least 8 MB Flash and 8 MB PSRAM** (for example, ESP32-S3 `N8R8` or higher).
+
+Supported chip families:
+- **ESP32-S3**
+- **ESP32-P4**
+- **ESP32-C5** (supports dual-band Wi-Fi; other chips currently support 2.4 GHz Wi-Fi only)
+- **ESP32-S31**
+
+## Choose Your Hardware Path
+
+### Option A: Use a Supported Dev Board (Recommended)
+
+If you already have an **ESP-Mosaico**, **M5Stack CoreS3 / StickS3 / Tab5**, **ESP-Box-3**, **ESP-SparkBot**, **LILYGO T-Display**, **Waveshare**, or **DFRobot** board, skip hardware assembly and go straight to browser flashing.
+
+- Check the full compatibility list and specs in [Supported Chips & Boards](@lang/reference/hardware-matrix) and <LinkToSource relativePath="application/edge_agent/boards/" />.
+
+### Option B: Build the Breadboard Kit
+
+To experiment with a display, USB camera, microphone/speaker, WS2812 ring, and servo at low cost, assemble a breadboard setup around an **ESP32-S3-DevKitC-1 (N8R8)**.
+
+<Aside type="tip" title="Want to support a new board?">
+  ESP-Claw uses **ESP Board Manager** for board support. Follow [Porting a New Board](@lang/develop/porting-new-board) to add your board and open a Pull Request.
+</Aside>
+
+## Next Steps
+
+<CardGrid>
+  <LinkCard title="⚡ I have a supported board: Flash online" href="@lang/get-started/flash-and-setup" description="Use Chrome or Edge to flash firmware over USB and complete first-time setup" />
+  <LinkCard title="🔧 I want to build the breadboard kit" href="@lang/get-started/breadboard-diy" description="BOM list, optional peripherals, and step-by-step breadboard wiring" />
+</CardGrid>

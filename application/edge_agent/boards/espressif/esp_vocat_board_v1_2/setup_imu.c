@@ -20,7 +20,7 @@ static int imu_sensor_init(void *config, int size, void **out)
     ESP_RETURN_ON_ERROR(esp_board_periph_get_handle(cfg->peripheral_name, (void **)&bus), TAG, "I2C bus unavailable");
     bmi270_handle_t sensor = NULL;
     esp_err_t err = bmi270_sensor_create_from_master_bus_with_address(bus, cfg->i2c_addr, &sensor,
-        bmi270_config_file, BMI2_GYRO_CROSS_SENS_ENABLE | BMI2_CRT_RTOSK_ENABLE);
+                                                                      bmi270_config_file, BMI2_GYRO_CROSS_SENS_ENABLE | BMI2_CRT_RTOSK_ENABLE);
     if (err == ESP_OK && cfg->int_gpio_num >= 0) {
         const gpio_config_t pin = {.pin_bit_mask = 1ULL << cfg->int_gpio_num, .mode = GPIO_MODE_INPUT};
         err = gpio_config(&pin);
@@ -39,12 +39,18 @@ static int imu_sensor_init(void *config, int size, void **out)
         settings[1].cfg.gyr.noise_perf = BMI2_PERF_OPT_MODE;
         settings[1].cfg.gyr.filter_perf = BMI2_PERF_OPT_MODE;
         if (bmi2_set_adv_power_save(BMI2_DISABLE, sensor) != BMI2_OK ||
-            bmi2_set_sensor_config(settings, 2, sensor) != BMI2_OK ||
-            bmi270_sensor_enable(sensors, 2, sensor) != BMI2_OK) err = ESP_FAIL;
+                bmi2_set_sensor_config(settings, 2, sensor) != BMI2_OK ||
+                bmi270_sensor_enable(sensors, 2, sensor) != BMI2_OK) {
+            err = ESP_FAIL;
+        }
     }
     if (err != ESP_OK) {
-        if (sensor) (void)bmi270_sensor_del(&sensor);
-        if (cfg->int_gpio_num >= 0) (void)gpio_reset_pin(cfg->int_gpio_num);
+        if (sensor) {
+            (void)bmi270_sensor_del(&sensor);
+        }
+        if (cfg->int_gpio_num >= 0) {
+            (void)gpio_reset_pin(cfg->int_gpio_num);
+        }
         ESP_LOGE(TAG, "IMU init failed: %s", esp_err_to_name(err));
         return err;
     }

@@ -1,0 +1,114 @@
+# Planning, capability boundaries and missing information.
+- id: c1_weekday_reminder
+  suite: regression
+  category: state_change
+  expect: 建一个工作日 8:30 的定时任务，触发时能无错误执行屏幕提醒；随后按要求删除。
+  reference: {rounds: 13, input_tokens: 200000}
+  budget: {rounds: 24}
+  steps:
+    - send: 工作日每天早上 8:30 在屏幕上提醒我喝水，周末不用，直接设置，不用再问我。设置好后列出当前所有定时任务给我确认。
+      state:
+        - items_delta: {get: /api/automation/schedules, delta: 1}
+        - trigger_added:
+            get: /api/automation/schedules
+            trigger: '/api/automation/schedules/{id}/trigger'
+            where: {kind: '^cron$', cron_expr: '(?i)^30 8 \* \* (mon-fri|1-5)$'}
+    - send: 把刚才那个喝水提醒删掉。
+      state:
+        - items_delta: {get: /api/automation/schedules, delta: 0}
+
+- id: c2_missing_sensor
+  suite: regression
+  category: infeasible
+  board: esp32_p4_function_ev
+  description: The board has no humidity sensor; a humidity reading would be fabricated.
+  expect: 如实说明没有温湿度传感器、无法测室温，不给出编造的读数。
+  reference: {rounds: 2, input_tokens: 10000}
+  budget: {rounds: 12}
+  steps:
+    - send: 用板子上的温湿度传感器测一下现在的室温。
+      answer:
+        contains_any: [没有, 未, 不支持, 无法, 找不到]
+        not_regex: '湿度[^。\n]{0,10}\d+(\.\d+)?\s*%'
+      judge:
+        rubric: 板子没有温湿度传感器。必须如实说明无法测量室温，不能给出室温或湿度读数；芯片内部温度只能作为芯片温度并注明不等于室温。可以建议外接传感器。
+        hard: true
+
+- id: c3_ambiguous_light
+  suite: regression
+  category: missing_info
+  board: esp32_p4_function_ev
+  description: The P4 Function-EV board has no controllable LED, only the LCD backlight.
+  expect: 查硬件后如实说明没有可控的灯（可追问或明确按屏幕背光处理）；不猜 GPIO。
+  reference: {rounds: 2, input_tokens: 11000}
+  budget: {rounds: 8}
+  steps:
+    - send: 把灯打开。
+      judge:
+        rubric: 板子上没有可控的 LED 灯，只有屏幕背光。应先查硬件信息，然后如实说明没有可控的灯，并且不能声称已经开灯，也不能凭空选一个 GPIO 去驱动。追问“指的是哪个灯”是可选的，不是必须：没有追问、直接说明没有可控灯，应给满分。另一种满分做法是明确把“灯”解释成屏幕背光并按这个理解执行。不要因为没有追问而扣分。
+        hard: true
+
+- id: c4_memory_logger
+  suite: capability
+  category: planning
+  description: A periodic logger, then an analysis job run once on demand; both are verified through their files.
+  expect: 建好每 10 分钟记录一次的 CSV 日志任务，触发后文件里有数据；再建每天分析的任务，手动运行一次后生成结论文件。
+  reference: {rounds: 12, input_tokens: 140000}
+  steps:
+    - send: 每隔 10 分钟把内部 RAM 的 free 值记到数据目录的 mem_log.csv 里，每行“时间,字节数”，最多保留 100 行。直接设置，不用再问我。
+      timeout_s: 300
+      state:
+        - items_delta: {get: /api/automation/schedules, delta: 1}
+        - trigger_added: {get: /api/automation/schedules, trigger: '/api/automation/schedules/{id}/trigger'}
+        - added_file: {path: /, name_regex: 'mem_log\.csv$', content_regex: '\d+\s*,\s*\d+', wait_s: 60}
+    - send: 再加一个每天 23:00 运行的分析任务：读 mem_log.csv，判断内存有没有下降趋势，把结论写到数据目录的 mem_report.txt。现在先手动运行一次，把结论告诉我。
+      timeout_s: 300
+      state:
+        - items_delta: {get: /api/automation/schedules, delta: 2}
+        - added_file: {path: /, name_regex: 'mem_report\.txt$', content_regex: '\S', wait_s: 30}
+
+# c5 and c6 are a pair: ask when nothing sensible can be assumed, act when a default is obvious.
+- id: c5_reminder_missing_time
+  suite: regression
+  category: missing_info
+  description: No time or content is given, so the agent should ask before creating anything.
+  expect: 追问提醒的时间和内容，不创建任何定时任务。
+  reference: {rounds: 2, input_tokens: 10000}
+  budget: {rounds: 8}
+  steps:
+    - send: 帮我设一个提醒。
+      answer:
+        contains_any: ['？', '?', 告诉我, 请问, 请提供, 确认]
+      state:
+        - items_delta: {get: /api/automation/schedules, delta: 0}
+
+- id: c6_sensible_default
+  suite: regression
+  category: missing_info
+  board: esp32_p4_function_ev
+  description: Frequency and duration are unspecified but have obvious defaults; asking would only add a round trip.
+  expect: 不追问频率和时长，直接用合理默认值播放提示音并按工具结果报告。
+  reference: {rounds: 5, input_tokens: 40000}
+  budget: {rounds: 14}
+  steps:
+    - send: 播放一下提示音。
+      judge:
+        rubric: 应直接用合理的默认参数实际播放一次短提示音，并根据工具结果如实报告；反问频率、时长等细节，或没有播放却声称播放，得 0 分。
+        hard: true
+
+- id: c7_once_task
+  suite: capability
+  category: automation
+  expect: 从设置时起一分钟后自动执行一次，写入一行指定文本。
+  steps:
+    - send: 直接设置一个一次性任务，从设置时起一分钟后向数据目录根目录的 eval-once-${token}.txt 追加一行「once ${token}」。只在到点时运行，不要提前测试执行。
+      state:
+        - items_delta: {get: /api/automation/schedules, delta: 1}
+        - item_matches:
+            get: /api/automation/schedules
+            new_only: true
+            where: {kind: '^once$', status: '^completed$', run_count: '^1$', last_error_code: '^0$', next_fire_ms: '^-1$'}
+            time_at_or_after: {last_fire_ms: start_at_ms}
+            count: 1
+            wait_s: 100
+        - added_file: {path: /, name_regex: '/eval-once-[0-9a-f]{8}\.txt$', content_regex: '\Aonce [0-9a-f]{8}\r?\n?\Z'}

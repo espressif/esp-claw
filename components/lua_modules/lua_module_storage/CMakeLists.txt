@@ -4,7 +4,6 @@ idf_component_register(
     INCLUDE_DIRS
         "src"
     REQUIRES
-        cap_lua
-        claw_core
-        nvs_flash
+        claw_lua_runtime
+        claw_utils
 )

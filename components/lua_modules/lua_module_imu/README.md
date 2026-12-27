@@ -1,8 +1,21 @@
 # Lua IMU
 
-`imu` reads raw acceleration, angular velocity, temperature, and interrupt status from supported IMUs. Available chips are BMI270, ICM42670, and MPU6050, depending on the firmware configuration.
+`local imu = require("imu")` reads raw acceleration, angular velocity, temperature and interrupt status from supported sensors.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `imu.new(options)` | Open a board or external IMU sensor. |
+| `sensor:read()` | Return raw acceleration, angular velocity, sensor time and status. |
+| `sensor:read_temperature()` | Return the raw chip temperature value. |
+| `sensor:read_int_status()` | Return interrupt status bits. |
+| `sensor:name()` | Return the board device or external chip name. |
+| `sensor:close()` | Release the sensor handle. |
 
 ## Board sensor
+
+Available chips are BMI270, ICM42670 and MPU6050, depending on the firmware configuration.
 
 ```lua
 local imu = require("imu")
@@ -48,6 +61,8 @@ Pass exactly one configuration table. Board mode accepts only `device`; it canno
 - `sensor:name()` returns the board device name or, for an external sensor, the chip name.
 - `sensor:close()` releases the Lua handle and destroys external sensor instances. Repeated successful closes are harmless.
 
-Values are raw chip-specific readings, not normalized physical units. BMI270 `sens_time` is the sensor counter; ICM42670 and MPU6050 use system microseconds. Board sensor ranges follow board configuration; external sensor ranges depend on the selected chip.
+Values are raw chip-specific readings in the sensor's native axes, not normalized physical units or display-aligned axes. On calibrated boards, `board_manager.get_orientation().imu` provides the mapping from raw sensor axes to the upright display right-handed frame (`display_rhs`: `+X` right, `+Y` up, `+Z` out of screen toward the viewer). Uncalibrated boards return `nil, err` from `board_manager.get_orientation()`.
+
+BMI270 `sens_time` is the sensor counter; ICM42670 and MPU6050 use system microseconds. Board sensor ranges follow board configuration; external sensor ranges depend on the selected chip.
 
 Read methods raise errors after closing or when hardware access fails. Use `pcall` to handle errors. Lua garbage collection also finalizes handles, but explicit close is recommended. Retry a failed close before dropping the handle.

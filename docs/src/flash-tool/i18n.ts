@@ -105,10 +105,10 @@ export interface Strings {
 
   chooseApplicationLabel: string;
   chooseApplicationPlaceholder: string;
-  chooseVersionLabel: string;
-  chooseVersionPlaceholder: string;
-  versionMaster: string;
+  versionSwitchBanner: string;
   advancedSettingsLabel: string;
+  flashBaudLabel: string;
+  flashBaudDefault: string;
   eraseFlashBeforeFlash: string;
   partitionSelectionHint: string;
   erasingFlash: string;
@@ -117,8 +117,6 @@ export interface Strings {
   downloadReady: string;
   downloadError: string;
   flashingPartition: string;
-  loadingVersions: string;
-  loadVersionsError: string;
 }
 
 const en: Strings = {
@@ -231,10 +229,11 @@ const en: Strings = {
 
   chooseApplicationLabel: "Application",
   chooseApplicationPlaceholder: "Choose an application",
-  chooseVersionLabel: "Version",
-  chooseVersionPlaceholder: "Choose a version",
-  versionMaster: "Latest (master)",
+  versionSwitchBanner:
+    "Current firmware version: {ref}. To flash a different version, use the version switcher in the top-right corner.",
   advancedSettingsLabel: "Advanced Settings",
+  flashBaudLabel: "Flash baud rate",
+  flashBaudDefault: "Default ({baud})",
   eraseFlashBeforeFlash: "Erase entire flash before flashing (may take a few minutes)",
   partitionSelectionHint: "Select partitions to flash.",
   erasingFlash: "Erasing flash (may take a few minutes)…",
@@ -243,8 +242,6 @@ const en: Strings = {
   downloadReady: "Merged firmware is ready. Download started automatically.",
   downloadError: "Download failed: ",
   flashingPartition: "Flashing {name} at {offset}…",
-  loadingVersions: "Loading versions…",
-  loadVersionsError: "Failed to load version list",
 };
 
 const zhCn: Strings = {
@@ -355,10 +352,11 @@ const zhCn: Strings = {
 
   chooseApplicationLabel: "应用",
   chooseApplicationPlaceholder: "选择应用",
-  chooseVersionLabel: "版本",
-  chooseVersionPlaceholder: "选择版本",
-  versionMaster: "最新版 (master)",
+  versionSwitchBanner:
+    "当前固件版本：{ref}。如需烧录其他版本，请在页面右上角切换版本。",
   advancedSettingsLabel: "高级设置",
+  flashBaudLabel: "烧录波特率",
+  flashBaudDefault: "默认（{baud}）",
   eraseFlashBeforeFlash: "烧录前擦除全部 Flash（约需数分钟）",
   partitionSelectionHint: "选择需要烧录的分区。",
   erasingFlash: "正在擦除 Flash（约需数分钟）…",
@@ -367,8 +365,6 @@ const zhCn: Strings = {
   downloadReady: "合并固件已准备完成，已自动开始下载。",
   downloadError: "下载失败：",
   flashingPartition: "正在烧录 {name} 到 {offset}…",
-  loadingVersions: "正在加载版本列表…",
-  loadVersionsError: "加载版本列表失败",
 };
 
 const strings: Record<Lang, Strings> = {

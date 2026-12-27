@@ -1,0 +1,7 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(image_gen_backend_type, 32, "", SETTINGS_TEXT, 0, "openai_images|gemini|dashscope", 0, UINT32_MAX)
+SETTINGS_FIELD(image_gen_api_key, 320, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(image_gen_model, 64, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(image_gen_base_url, 320, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(image_gen_auth_type, 16, "", SETTINGS_TEXT, 0, "none|bearer|api-key", 0, UINT32_MAX)
+SETTINGS_FIELD(image_gen_timeout_ms, 16, "120000", SETTINGS_UINT, 0, NULL, 1, INT32_MAX)

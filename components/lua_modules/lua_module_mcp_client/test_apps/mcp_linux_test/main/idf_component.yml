@@ -1,0 +1,4 @@
+dependencies:
+  settings:
+    path: ../../../../../foundation/settings
+  espressif/mcp-c-sdk: "2.0.2"

@@ -1,0 +1,94 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view packages {
+    title '参考 · App 与 Skill'
+    description '两个独立包体系。点击注册表展开使用者与 SYSTEM / DATA 来源。'
+    order 94
+    include esp.runtime.app_registry with { title 'App registry'; description '面向 Launcher 的独立 Lua App'; technology ''; navigateTo app_packages }
+    include esp.rust.skills with { title 'Skill registry'; description 'Agent、CLI、Lua 共用'; technology ''; navigateTo skill_packages }
+    include esp.lua_modules.pkg.service with { title 'Package manager'; description 'Skills Lab 安装与发布'; technology ''; navigateTo store_packages }
+    exclude * -> *
+    style * { size small }
+    autoLayout TopBottom 60 35
+  }
+
+  dynamic view app_packages {
+    variant sequence
+    title '包 · App'
+    description 'Launcher 与 MCP 共享 App 生命周期；registry 提交完整 DATA 包，包文件独立于 Skill。'
+    order 95
+
+    esp.ui.system_ui -> esp.runtime.app_registry '枚举 App'
+    esp.lua_modules.app.api -> esp.lua_modules.app.service '发布 / 删除'
+    esp.lua_modules.mcp_server.service -> esp.lua_modules.app.service '安装 / 启动'
+    esp.ui.system_ui -> esp.lua_modules.app.service '宿主回调：启动'
+    esp.lua_modules.app.service -> esp.runtime.app_registry '验证 / 目录提交'
+    esp.lua_modules.app.service -> esp.runtime.claw_lua_runtime '独占 display 的 App job'
+    esp.runtime.app_registry -> esp.storage.system.apps '读取内置包'
+    esp.runtime.app_registry -> esp.storage.data.apps '管理安装包'
+
+    include esp.ui.system_ui with { title 'Launcher'; description ''; technology ''; navigateTo ownership }
+    include esp.lua_modules.app.api with { title 'Lua App API'; description ''; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.app.service with { title 'App service'; description '共享运行保护与启动'; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.mcp_server.service with { title 'MCP'; description 'App 项目开发'; technology ''; navigateTo lua_execution }
+    include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description '执行 / 取消 / 日志'; technology ''; navigateTo lua_execution }
+    include esp.runtime.app_registry with { title 'App registry'; description ''; technology ''; navigateTo packages }
+    include esp.storage.system.apps with { title 'SYSTEM Apps'; description ''; technology ''; navigateTo storage }
+    include esp.storage.data.apps with { title 'DATA Apps'; description ''; technology ''; navigateTo storage }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view skill_packages {
+    title '包 · Skill'
+    description '唯一 Rust registry；Lua 和 CLI 经 C ABI 访问，DATA 同 id 优先。这里折叠 C ABI，不增加新的注册表。'
+    order 96
+
+    esp.rust.core -> esp.rust.skills '发现 / 激活'
+    esp.lua_modules.skill -> esp.rust.skills '经 C ABI 发布 / 删除'
+    esp.runtime.agent_host_console -> esp.rust.skills '经 C ABI 查询'
+    esp.rust.skills -> esp.storage.system.skills '读取内置包'
+    esp.rust.skills -> esp.storage.data.skills '管理安装包'
+
+    include esp.rust.core with { title 'Agent'; description ''; technology ''; navigateTo runtime }
+    include esp.lua_modules.skill with { title 'Lua Skill API'; description ''; technology ''; navigateTo lua_execution }
+    include esp.runtime.agent_host_console with { title 'CLI skill'; description ''; technology ''; navigateTo ownership }
+    include esp.rust.skills with { title 'Skill registry'; description ''; technology ''; navigateTo packages }
+    include esp.storage.system.skills with { title 'SYSTEM Skills'; description ''; technology ''; navigateTo storage }
+    include esp.storage.data.skills with { title 'DATA Skills'; description ''; technology ''; navigateTo storage }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+
+  dynamic view store_packages {
+    variant sequence
+    title '包 · Skills Lab 商店'
+    description '商店 App 与 skills_lab Skill 只经 pkg API 提交任务；包管理器在后台下载校验，再通过 app_pkg 交给 App / Skill 注册表。凭据只进 NVS 设置。'
+    order 97
+
+    esp.lua_modules.pkg.api -> esp.lua_modules.pkg.service '安装 / 登录 / 发布任务'
+    esp.lua_modules.pkg.service -> skills_lab '目录与包下载'
+    esp.lua_modules.pkg.service -> esp.storage.data.pkg '暂存与安装收据'
+    esp.lua_modules.pkg.service -> esp.main.pkg '校验后安装'
+    esp.main.pkg -> esp.lua_modules.app.service 'App 提交'
+    esp.main.pkg -> esp.rust.skills 'Skill 发布'
+    esp.lua_modules.pkg.service -> skills_lab '设备授权 · 上传 · 提交审核'
+    esp.lua_modules.pkg.service -> esp.main.pkg '保存凭据'
+    esp.main.pkg -> esp.config 'skills_lab 设置'
+    esp.http -> esp.lua_modules.pkg.service '账号状态 / 退出'
+
+    include esp.lua_modules.pkg.api with { title 'pkg API'; description 'App Store / skills_lab Skill'; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.pkg.service with { title 'Package manager'; description '后台 worker'; technology ''; navigateTo packages }
+    include skills_lab with { title 'Skills Lab'; description ''; technology '' }
+    include esp.storage.data.pkg with { title 'DATA pkg'; description ''; technology ''; navigateTo storage }
+    include esp.main.pkg with { title 'app_pkg'; description '安装器与凭据'; technology ''; navigateTo ownership }
+    include esp.lua_modules.app.service with { title 'App service'; description ''; technology ''; navigateTo app_packages }
+    include esp.rust.skills with { title 'Skill registry'; description ''; technology ''; navigateTo skill_packages }
+    include esp.config with { title 'app_config'; description ''; technology ''; navigateTo storage }
+    include esp.http with { title 'Web 设置'; description ''; technology '' }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+}

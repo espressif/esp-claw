@@ -1,6 +1,23 @@
 # Lua Fuel Gauge
 
-This module describes how to read battery fuel-gauge data from Lua using the existing `i2c` module.
+`local fuel_gauge = require("lib_fuel_gauge")` reads battery voltage, charge percentage and available current through an I2C bus.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `fuel_gauge.new(options)` | Create a gauge for an I2C bus and selected chip. |
+| `gauge:read()` | Return chip, voltage, charge percentage and optional current. |
+| `gauge:read_voltage_mv()` | Return battery voltage in millivolts. |
+| `gauge:read_current_ma()` | Return current in milliamps; unsupported chips raise an error. |
+| `gauge:read_soc()` | Return state of charge as a percentage. |
+| `gauge:chip()` | Return the selected chip name. |
+| `gauge:address()` | Return the active I2C address. |
+| `gauge:close()` | Release the gauge and any owned bus. |
+| `fuel_gauge.supported_chips()` | Return the supported chip names. |
+
+## Supported chips
+
 When a request mentions `fuel gauge`, `battery voltage`, `battery current`, or `battery percentage`, use this module by default.
 
 Currently supported chips: **BQ27220**, **MAX17048** (voltage + SOC only, no current).

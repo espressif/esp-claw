@@ -1,0 +1,43 @@
+# Doxygen configuration for the generated C API reference.
+#
+# Run through `pnpm run generate-api-reference`, which sets the working directory to the
+# repository root and provides CLAW_DOXYGEN_OUTPUT_DIR. INPUT paths are repository-relative.
+
+PROJECT_NAME           = "ESP-Claw"
+
+# Keep in sync with .patterns-docs_api in .gitlab/ci/rules.yml and the docs preview rule in deploy.yml.
+INPUT                  = components/foundation/claw_hw_board/include \
+                         components/foundation/claw_hw_registry/include \
+                         components/foundation/claw_utils/include \
+                         components/foundation/settings/include \
+                         components/runtime/agent_host/include \
+                         components/runtime/app_registry/include \
+                         components/runtime/claw_lua_runtime/include
+FILE_PATTERNS          = *.h
+RECURSIVE              = NO
+# ESP-IDF style comments align continuation lines, which Markdown would parse as code blocks.
+INPUT_FILTER           = "sed -E 's/^( *\*)  +/\1 /'"
+
+OUTPUT_DIRECTORY       = $(CLAW_DOXYGEN_OUTPUT_DIR)
+STRIP_FROM_PATH        = .
+FULL_PATH_NAMES        = YES
+
+GENERATE_XML           = YES
+XML_PROGRAMLISTING     = NO
+GENERATE_HTML          = NO
+GENERATE_LATEX         = NO
+
+OPTIMIZE_OUTPUT_FOR_C  = YES
+TYPEDEF_HIDES_STRUCT   = YES
+EXTRACT_ALL            = YES
+EXTRACT_STATIC         = NO
+SORT_MEMBER_DOCS       = NO
+
+ENABLE_PREPROCESSING   = YES
+MACRO_EXPANSION        = YES
+EXPAND_ONLY_PREDEF     = YES
+PREDEFINED             = __attribute__(x)=
+
+QUIET                  = YES
+WARN_NO_PARAMDOC       = YES
+WARN_LOGFILE           = $(CLAW_DOXYGEN_OUTPUT_DIR)/warnings.log

@@ -1,0 +1,89 @@
+---
+title: 从源码编译与烧录
+description: 配置 ESP-IDF 与 Rust 工具链，从源码编译并烧录 ESP-Claw 固件。
+---
+
+import { Steps, Aside, Badge } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+<Aside>
+  本章节面向固件开发者。
+  - 如果只想快速体验已适配开发板，请参考 [在线烧录与配网](@lang/get-started/flash-and-setup)。
+  - 如果想了解源码组织与边界，请先阅读 [架构总览](@lang/develop/architecture/overview)。
+</Aside>
+
+## 编译与烧录流程
+
+<Steps>
+
+1. **准备 Rust 与 ESP-IDF 工具链**
+
+   参考 [ESP-IDF 安装指南](https://docs.espressif.com/projects/esp-idf/zh_CN/v6.1/esp32s3/get-started/index.html#get-started-set-up-tools) 安装 ESP-IDF v6.1 或更新版本（ESP-Mosaico 使用支持 ESP32-S31 的 ESP-IDF v6.2 开发版本）。**先不要激活 IDF 环境**，请按下方顺序先配置 Rust，确保后续优先使用 ESP-IDF 所需的 C 编译器。
+
+   安装 [Rust 工具链](https://www.rust-lang.org/tools/install) 以及 Espressif Rust 工具链：
+
+   ```bash
+   rustup toolchain install stable
+   cargo install espup --locked
+   espup install
+   ```
+
+   在 Linux 和 macOS 上，每次打开新终端需先加载 `espup` 生成的环境变量（Windows 自动生效）：
+
+   ```bash
+   . "$HOME/export-esp.sh"
+   ```
+
+   随后激活 ESP-IDF 环境并安装 ESP Board Manager 辅助工具：
+
+   ```bash
+   . "<your-esp-idf-path>/export.sh"
+   pip install esp-bmgr-assist
+   ```
+
+   <Aside title="需要适配新的开发板？" type="tip">
+     ESP-Claw 使用 ESP Board Manager 管理开发板支持，详情见 [适配新开发板](@lang/develop/porting-new-board)。
+   </Aside>
+
+2. **获取 ESP-Claw 源码**
+
+   ```bash
+   git clone https://github.com/espressif/esp-claw.git
+   cd esp-claw/application/edge_agent
+   ```
+
+   <Aside type="note" title="固件版本规则">
+     固件版本默认取自最近的 `vX.Y.Z` Git 标签（如 `0.2.0` 或 `0.2.0-3-g1a2b3c4d-dirty`），输出在启动日志的 `App version` 与 `system.info().firmware.version`。无 Git 历史的源码包会改用 `application/<app>/version.txt` 第一行，或回退到 `0.0.0-unknown`；也可用 `idf.py -DPROJECT_VER=X.Y.Z build` 显式指定。新增标签而未切换提交时需运行 `idf.py reconfigure`。
+   </Aside>
+
+3. **选择目标开发板**
+
+   ```bash
+   idf.py bmgr -c ./boards -b <board_name>
+   # 例如：idf.py bmgr -c ./boards -b esp32_S3_DevKitC_1
+   ```
+
+   列出全部可用开发板：`idf.py bmgr -c ./boards -l`（或查看 <LinkToSource relativePath="application/edge_agent/boards/" />）。
+
+   <Aside type="note" title="为什么无需执行 set-target">
+     ESP Board Manager 会根据所选开发板自动设置芯片型号并生成配置，因此不需要手动执行 `idf.py set-target`。
+   </Aside>
+
+4. **调整 menuconfig（可选）** <Badge variant="tip" text="可选" />
+
+   ```bash
+   idf.py menuconfig
+   ```
+
+   常用调整项：
+   - `<Top> → App Config`：调整默认设置，或按需启用/裁剪内置 Lua 模块与外设驱动（运行时可热改项会被 NVS 覆盖，完整 Kconfig 列表见 [配置与 Kconfig 参考](@lang/reference/configuration)）。
+   - `<Top> → Component config → ESP System Settings`：确认 `Channel for console output` 与开发板串口硬件一致。
+
+5. **编译与烧录**
+
+   ```bash
+   idf.py build
+   idf.py flash monitor
+   ```
+
+</Steps>

@@ -1,0 +1,4 @@
+dependencies:
+  espressif/cjson: "^1.7"
+  claw_utils:
+    path: ../../foundation/claw_utils

@@ -1,0 +1,119 @@
+---
+title: 常见问题与故障排查
+description: Wi-Fi、LLM、IM、Agent 工具、Lua 与自动化规则的常见故障排查指南。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+<Aside type="note">
+  排查问题时建议保持串口连接，使用 `idf.py monitor`、[在线烧录工具](@lang/flash) 的 Console 或 `minicom` 观察系统日志。串口命令详情见 [Console CLI](@lang/reference/console-cli)。
+</Aside>
+
+## 基本运行与配网
+
+### 启动后没有连上 Wi-Fi
+
+**常见原因：**
+- SSID 或密码错误（两者均区分大小写）。
+- 路由器仅开启 5 GHz 频段：除 **ESP32-C5** 外，其余芯片目前仅支持 **2.4 GHz Wi‑Fi**。
+- 信号强度不足或外置天线未接好。
+
+**排查建议：**
+1. 连接设备发出的 SoftAP 热点，打开 [Web 控制台](@lang/guides/web-console) 核对 SSID 与密码并切换至 2.4 GHz Wi‑Fi。
+2. 让开发板靠近路由器，并检查外置天线接口是否插紧。
+
+### `ask` 超时或没有回复
+
+**常见原因：**
+- 设备无法连接目标 LLM 接口（DNS、防火墙、代理或区域网络限制）。
+- API Key、Backend Type（OpenAI / Anthropic）、Base URL 或 Model ID 不匹配或已过期。
+- 模型响应过慢，超过了路由器等待事件处理的期限。
+- Event Router 规则被改动导致消息未送达 Agent。
+
+**排查建议：**
+1. 观察串口日志中是否出现 HTTP / TLS 报错。
+2. 核对 [模型、IM 与搜索配置](@lang/guides/models-and-channels) 中的 Base URL 规范与密钥。
+3. 在串口执行 `router --last` 检查路由处理是否正常。
+
+### 通过 IM 发送的消息没有响应
+
+**常见原因：**
+- IM 平台凭据有误，或设备未能成功拉取/接收消息。
+- LLM 推理链路故障。
+- Event Router 规则未匹配或拦截了消息。
+
+**排查建议：**
+1. 查看串口日志是否打印收到 IM 消息的记录；若无日志，按下方条目排查 IM 通道。
+2. 若能收到消息但无回复，先在串口执行 `ask "你好"` 验证 LLM 链路是否正常。
+3. 检查 `router --rules` 是否包含正常的 `agent_input` 与 `out_message` 转发规则。
+
+### ESP-Claw 无法收发 IM 消息
+
+**常见原因：**
+- App ID / App Secret / Bot Token 填写错误或已过期。
+- 网络无法访问对应平台 API（例如 Telegram API 通常需要稳定直连环境）。
+- 飞书等平台机器人权限或回调未配置完整。
+
+**排查建议：**
+1. 在串口日志中检索对应通道的 HTTP 状态码与错误信息。
+2. 在 Web 控制台重新保存 IM 配置以触发热重连。
+3. 核对飞书权限清单及卡片审批所需的 `card.action.trigger` 回调。
+
+## Agent 与工具
+
+### Agent 一直无法完成某个任务
+
+**常见原因：**
+- 历史上下文中积累了错误的脚本或失败结果，持续误导后续推理。
+- 所选模型推理或工具调用能力不足。
+
+**排查建议：**
+1. 发送 `/session new` 开启全新会话清理上下文。
+2. 更换推理能力更强的模型（如 `gpt-5.4`、`qwen3.6-plus`、`claude-sonnet-4-6`、`deepseek-v4-pro`）。
+
+### 模型「看不到」某个工具或模块
+
+**常见原因：**
+- 固件固定只向模型暴露 **3 个 Lua 工具**（`lua_exec`、`lua_run`、`lua_jobs`），具体外设与业务能力通过 Lua 模块 API 提供。
+- 目标 Lua 模块未在编译期 Kconfig 启用、被启动配置禁用或缺少底层硬件支持。
+
+**排查建议：**
+1. 通过 `lua_exec` 或串口 `lua exec` 执行 `return require("runtime").modules()` 查看当前设备实际注册的模块。
+2. 阅读对应模块的 `documentation` 路径；请注意**安装或激活 Skill 不会自动编译或启用新的 Lua 模块**。
+
+### 模型声称调了工具但没有效果
+
+**常见原因：**
+- 模型出现幻觉，并未真正发起工具调用。
+- 脚本或模块返回了错误但模型在回复中遗漏了失败信息。
+- 上下文过长导致指令遵循质量下降。
+
+**排查建议：**
+1. 查看串口日志中的工具调用摘要以及 `lua jobs` / `lua tail` 的实际任务输出。
+2. 检查后确认原操作是否已产生部分副作用，避免在未知状态下盲目重复执行。
+3. 开启新会话或升级更强的模型。
+
+### 自编程等高级功能表现不佳
+
+**排查建议：**
+- 复杂的 Lua 编写与多工具编排强依赖模型能力，请优先使用推荐的强推理模型。
+- 遵循“意图优先、小步迭代”的 Chat Coding 方式拆分任务，详见 [上手体验](@lang/get-started/first-interactions#chat-coding聊天造物最佳实践)。
+
+## 自动化、Lua 与存储
+
+### 自动化规则改了不生效
+
+1. 校验 `router_rules.json` 是否为合法 JSON 且满足字段约束（见 [自动化规则与定时任务](@lang/guides/automation-and-rules)）。
+2. 修改后在串口执行 `router --reload` 使新规则生效。
+3. 用 `router --emit-message` / `router --emit-trigger` 构造最小事件验证匹配逻辑。
+
+### Lua 执行失败
+
+- 确认可写文件位于 `storage.get_root_dir()` 目录下，脚本扩展名为 `.lua`（`/system` 只读不可写入）。
+- 使用 `runtime.check({path=...})` 检查语法错误。
+- 若异步后台任务超时，可调整 `timeout_ms` 或改用短任务同步排查。
+
+### 启动报 NVS 或 DATA 挂载错误
+
+- 为防止数据静默丢失，ESP-Claw 遇到 NVS 版本不兼容或 DATA 挂载失败时会保留现场并停止启动，不会自动擦除分区。
+- 请参考 [固件升级、备份与迁移](@lang/guides/upgrade-and-backup) 导出或按规范重新写入对应初始镜像。

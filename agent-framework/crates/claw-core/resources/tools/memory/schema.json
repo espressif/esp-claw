@@ -1,0 +1,44 @@
+{
+  "type": "function",
+  "function": {
+    "name": "memory",
+    "description": "Long-term facts that outlive this conversation. store: remember a concrete user/device fact, operational preference, or standing commitment (not persona, identity, or profile documents). recall: search by topic tags and/or free text when a task may depend on earlier conversations. list: all facts, newest first, to review before update or forget. update / forget: revise or permanently delete one memory by the bracketed id from recall or list. An empty result means no fact was stored, not that no conversation occurred.",
+    "parameters": {
+      "type": "object",
+      "properties": {
+        "action": {
+          "type": "string",
+          "enum": ["store", "recall", "list", "update", "forget"]
+        },
+        "id": {
+          "type": "string",
+          "description": "update/forget: the memory id."
+        },
+        "content": {
+          "type": "string",
+          "description": "store: the fact, written concisely in the third person. update: replacement content."
+        },
+        "tags": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "store/update: short topic tags such as \"preference\", \"device\", \"fact\". recall: tags to search, as shown in your memory topics; omit to search all topics."
+        },
+        "keywords": {
+          "type": "array",
+          "items": { "type": "string" },
+          "description": "store/update: extra search terms that need not appear in the content."
+        },
+        "query": {
+          "type": "string",
+          "description": "recall: optional space-separated words matched literally against content and keywords, so use the language the facts were stored in. With tags it only ranks the tagged memories; without tags it returns memories matching any word. When nothing matches, the newest memories are returned instead."
+        },
+        "limit": {
+          "type": "integer",
+          "minimum": 1,
+          "description": "recall/list: maximum number of memories to return."
+        }
+      },
+      "required": ["action"]
+    }
+  }
+}

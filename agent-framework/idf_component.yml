@@ -1,0 +1,5 @@
+dependencies:
+  claw_lua_runtime:
+    path: ../components/runtime/claw_lua_runtime
+    rules:
+      - if: "target != linux"

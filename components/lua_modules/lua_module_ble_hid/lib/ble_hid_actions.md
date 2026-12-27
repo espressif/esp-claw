@@ -26,7 +26,6 @@ Supported action types:
 - `mouse_button`
 - `mouse_move`
 - `mouse_scroll`
-- `keyboard`, deprecated legacy alias
 
 ## Functions
 
@@ -148,17 +147,6 @@ Fields:
 Aliases:
 - `wheel` may be used instead of `vertical`.
 - `pan` may be used instead of `horizontal`.
-
-### Legacy Keyboard
-
-```lua
-{ type = "keyboard", keys = { "CTRL", "C" } }
-```
-
-The legacy `keyboard` action is deprecated. It requires a non-empty `keys`
-array and normalizes to either:
-- `keyboard_key` when `keys` contains one entry.
-- `keyboard_combo` when `keys` contains multiple entries.
 
 ## Example
 

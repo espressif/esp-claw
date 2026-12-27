@@ -5,7 +5,6 @@ local SCHEMA = {
     keyboard_key = { implemented = true },
     keyboard_combo = { implemented = true },
     keyboard_text = { implemented = true },
-    keyboard = { deprecated = true, implemented = true },
     mouse_button = { implemented = true },
     mouse_move = { implemented = true },
     mouse_scroll = { implemented = true },
@@ -72,23 +71,6 @@ local function normalize_keyboard_key_action(key)
     }
 end
 
-local function normalize_legacy_keyboard(action)
-    if not is_array(action.keys) then
-        return nil, "keyboard action requires non-empty keys array"
-    end
-    if #action.keys == 1 then
-        return normalize_keyboard_key_action(action.keys[1])
-    end
-    local keys = deep_copy(action.keys)
-    for index, key in ipairs(keys) do
-        keys[index] = normalize_key_name(key)
-    end
-    return {
-        type = "keyboard_combo",
-        keys = keys,
-    }
-end
-
 function M.normalize_action(action)
     if type(action) ~= "table" then
         return nil, "action must be a table"
@@ -102,9 +84,6 @@ function M.normalize_action(action)
         return nil, "unsupported BLE HID action type: " .. normalized.type
     end
 
-    if normalized.type == "keyboard" then
-        return normalize_legacy_keyboard(normalized)
-    end
     if normalized.type == "media" and normalized.gesture == nil then
         normalized.gesture = "single"
     elseif normalized.type == "keyboard_key" then

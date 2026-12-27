@@ -32,6 +32,8 @@ The generated TTF can be placed under `application/edge_agent/fatfs_image/system
 
 ## System Font
 
+The Chinese characters in `character.txt` cover all GB2312 Level 1 characters, the names of China's provincial, prefecture-level and county-level administrative divisions, and common modal particles.
+
 `application/edge_agent/fatfs_image/system/fonts/NotoSansSC-Regular-sub.ttf` is built from Noto Sans SC Regular 2.004 (the static TTF shipped in the LVGL repository at `tests/src/test_files/fonts/noto/NotoSansSC-Regular.ttf`) and the LVGL FontAwesome symbol font. `lvgl_symbols.txt` lists every `LV_SYMBOL_*` icon from `lv_symbol_def.h`, so widgets such as the keyboard, dropdown and checkbox render their icons with this font. `fa_icons.txt` adds extra FontAwesome 5 icons by name; every entry is exposed to Lua as `lvgl.SYMBOL.<NAME>` by `components/lua_modules/lua_module_lvgl/src/lua_lvgl_symbols.c`, so update both files together.
 
 ```bash

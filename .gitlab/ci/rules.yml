@@ -4,23 +4,25 @@
 
 # build system, if changed, build all apps
 .patterns-build_system: &patterns-build_system
-  # For test
-  # - "tools/build_apps.py"
-  - "conftest.py"
-  - "pytest.ini"
+  - ".gitlab/ci/build.yml"
+  - ".gitlab/ci/build_apps.py"
+  - ".gitlab/ci/package_firmware.py"
 
 # components folder, in the alphabetic order
-.patterns-components_capabilities: &patterns-components_capabilities
-  - "components/claw_capabilities/**/*"
-
-.patterns-components_modules: &patterns-components_modules
-  - "components/claw_modules/**/*"
-
 .patterns-components_lua_modules: &patterns-components_lua_modules
   - "components/lua_modules/**/*"
 
-.patterns-components_common: &patterns-components_common
-- "components/common/**/*"
+.patterns-components_by_domain: &patterns-components_by_domain
+  - "components/foundation/**/*"
+  - "components/runtime/**/*"
+  - "components/network/**/*"
+  - "components/media/**/*"
+  - "components/ui/**/*"
+  - "components/build_support/**/*"
+  - "components/compat/**/*"
+
+.patterns-agent_framework: &patterns-agent_framework
+  - "agent-framework/**/*"
 
 # application folder, in the alphabetic order
 .patterns-application_mcp_server_point: &patterns-application_mcp_server_point
@@ -32,8 +34,15 @@
 .patterns-docs: &patterns-docs
   - "docs/**/*"
 
+# Public headers rendered into the C API reference and Lua module READMEs, keep in sync with docs/doxygen/Doxyfile
+# and the docs preview rule in deploy.yml
+.patterns-docs_api: &patterns-docs_api
+  - "components/foundation/*/include/**/*"
+  - "components/runtime/*/include/**/*"
+  - "components/lua_modules/*/README.md"
+
 .patterns-simulator: &patterns-simulator
-  - "components/claw_capabilities/cap_lua/**/*"
+  - "components/runtime/claw_lua_runtime/**/*"
   - "components/lua_modules/**/*"
   - "pages/simulator/**/*"
   - "tools/lua_lvgl_web_sim/**/*"
@@ -79,13 +88,11 @@
     - <<: *if-mr
       changes: *patterns-build_system
     - <<: *if-mr
-      changes: *patterns-components_capabilities
-    - <<: *if-mr
-      changes: *patterns-components_modules
-    - <<: *if-mr
       changes: *patterns-components_lua_modules
     - <<: *if-mr
-      changes: *patterns-components_common
+      changes: *patterns-components_by_domain
+    - <<: *if-mr
+      changes: *patterns-agent_framework
     - <<: *if-mr
       changes: *patterns-application_edge_agent
     - <<: *if-mr
@@ -100,13 +107,9 @@
     - <<: *if-mr
       changes: *patterns-build_system
     - <<: *if-mr
-      changes: *patterns-components_capabilities
-    - <<: *if-mr
-      changes: *patterns-components_modules
-    - <<: *if-mr
       changes: *patterns-components_lua_modules
     - <<: *if-mr
-      changes: *patterns-components_common
+      changes: *patterns-components_by_domain
     - <<: *if-mr
       changes: *patterns-application_mcp_server_point
     - <<: *if-mr
@@ -122,6 +125,23 @@
       changes: *patterns-docs
     - when: never
 
+.rules:pre_check:pre_commit:
+  rules:
+    - <<: *if-protected-push
+    - <<: *if-label-pre_check
+    - <<: *if-trigger-job
+    - <<: *if-mr
+    - when: never
+
+.rules:pre_check:agent_framework:
+  rules:
+    - <<: *if-protected-push
+    - <<: *if-label-pre_check
+    - <<: *if-trigger-job
+    - <<: *if-mr
+      changes: *patterns-agent_framework
+    - when: never
+
 .rules:build:doc:
   rules:
     - <<: *if-protected-push
@@ -129,6 +149,8 @@
     - <<: *if-trigger-job
     - <<: *if-mr
       changes: *patterns-docs
+    - <<: *if-mr
+      changes: *patterns-docs_api
     - when: never
 
 .rules:build:simulator:

@@ -1,0 +1,9 @@
+case,response_kind,reasoning_bytes,expected_output,expected_error_contains,expected_reasoning_len,expected_reasoning_suffix
+plain_without_reasoning,plain,0,plain ok,,0,
+plain_with_reasoning,plain,32,reasoning ok,,32,
+plain_with_long_reasoning_passthrough,plain,32001,long reasoning ok,,32001,
+missing_message,missing_message,0,,LLM returned an empty response,0,
+non_assistant_message,non_assistant,0,,LLM returned an empty response,0,
+empty_assistant_message,empty_message,0,,LLM returned an empty response,0,
+invalid_json_body,invalid_json,0,,failed to parse LLM JSON response,0,
+malformed_tool_call,malformed_tool_call,0,,LLM returned an empty response,0,

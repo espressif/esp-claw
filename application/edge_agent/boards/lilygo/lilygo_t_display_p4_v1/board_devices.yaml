@@ -14,7 +14,7 @@ devices:
       output_io_mask: [0, 1, 2, 3, 5, 6, 10, 11, 14, 15]
       output_io_level_mask: [0, 1, 1, 1, 1, 1, 0, 1, 1, 0]
     peripherals:
-      - name: i2c_port0
+      - i2c_name: i2c_port0
         i2c_addr: [0x40]
 
   - name: display_lcd
@@ -55,8 +55,8 @@ devices:
           vsync_back_porch: 22
           vsync_front_porch: 200
     peripherals:
-      - name: ldo_mipi
-      - name: dsi_display
+      - ldo_name: ldo_mipi
+      - dsi_name: dsi_display
 
   - name: lcd_touch
     chip: t_display_p4_touch
@@ -81,7 +81,7 @@ devices:
         rst_gpio_num: -1
         int_gpio_num: -1
     peripherals:
-      - name: i2c_port0
+      - i2c_name: i2c_port0
         i2c_addr: [0xba, 0x28, 0xd0]
 
   - name: lcd_brightness
@@ -91,7 +91,7 @@ devices:
     config:
       default_percent: 100
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight
 
   - name: audio_dac
     chip: es8311
@@ -99,13 +99,14 @@ devices:
     version: default
     config:
       dac_enabled: true
-      dac_max_channel: 1
-      dac_channel_mask: "1"
-      mclk_enabled: true
+      sys_cfg:
+        no_mclk: false
+      dac_cfg:
+        ref_enable: true
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
       - &es8311_i2c
-        name: i2c_port1
+        i2c_name: i2c_port1
         address: 0x30
         frequency: 400000
 
@@ -115,10 +116,12 @@ devices:
     version: default
     config:
       adc_enabled: true
-      adc_max_channel: 2
-      adc_channel_mask: "11"
-      adc_channel_labels: [RE, FC]
-      mclk_enabled: true
+      sys_cfg:
+        no_mclk: false
+      adc_cfg:
+        label: [FC, RE]
+      dac_cfg:
+        ref_enable: true
     peripherals:
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
       - *es8311_i2c

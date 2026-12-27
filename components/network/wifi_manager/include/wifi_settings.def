@@ -1,0 +1,6 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(wifi_ssid, 33, CONFIG_APP_WIFI_SSID, SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(wifi_password, 64, CONFIG_APP_WIFI_PASSWORD, SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(ap_ssid, 33, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(ap_password, 64, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(ap_behavior, 16, "keep", SETTINGS_TEXT, 0, "keep|close_on_sta", 0, UINT32_MAX)

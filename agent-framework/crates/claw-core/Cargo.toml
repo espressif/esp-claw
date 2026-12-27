@@ -1,0 +1,112 @@
+[package]
+name = "claw-core"
+authors = ["Finn(Ziheng) Sheng <zsheng2@ncsu.edu>", "Finn(Ziheng) Sheng <robcholz00@gmail.com>"]
+version = "0.1.0"
+edition = "2021"
+description = "Agent execution runtime, Session control, and iteration primitives"
+# Agent manifests under `resources/agents/<kind>/` are parsed + validated at
+# compile time and emitted as typed catalog entries (see `manifest_gen/`),
+# so malformed metadata fails the build instead of the device at boot.
+build = "manifest_gen/main.rs"
+
+[lib]
+# claw_core is a pure-Rust rlib bundled (with the other logic crates) into the
+# single `claw_rt` staticlib that the firmware links.
+crate-type = ["rlib"]
+
+[features]
+# Host-side API/cache profiling. Kept out of defaults so firmware does not pay
+# for diagnostic-only response fields and session events.
+cache_profile = ["claw-api/cache_profile"]
+# Raw Context snapshots and their intrusive WebSocket observer.
+intrusive-observability = ["claw-context/intrusive-observability"]
+# Compile the Session-scoped subagent graph, tools, and lifecycle driver.
+# Disabled builds contain only the root-Agent Session path.
+multiagent = []
+# Device-only adapter over the already initialized C skill singleton.
+
+[dependencies]
+claw-interface = { path = "../claw-interface" }
+claw-utils = { path = "../claw-utils" }
+claw-api = { path = "../claw-api" }
+claw-persistence = { path = "../claw-persistence" }
+# Vetted async MPMC channel (smol family, same lineage as `edge-executor`). Each
+# open session gets one unbounded channel that carries its `SessionEvent` stream.
+async-channel = "2"
+# Direct generators for BaseAgent's owner-facing progress stream. This replaces
+# the former Future + bounded-channel bridge and makes each `yield` the natural
+# consumer poll boundary.
+async-stream = "0.3"
+# The `Stream` trait `async_channel::Receiver` implements, so
+# `SessionEventStream` can poll it. `default-features = false` keeps this
+# `no_std`-friendly for the device.
+futures-core = { version = "0.3", default-features = false }
+futures-lite = { version = "2", default-features = false, features = ["alloc"] }
+# `SelectAll` fairly merges the per-batch detached-tool completion streams the
+# Agent wrapper tracks, replacing a hand-written round-robin poll queue.
+futures-util = { version = "0.3", default-features = false, features = ["alloc"] }
+getset = "0.1.7"
+# NOTE: the `block_on` backend for the runtime worker is injected as a
+# `ClawExecutor` (edge-executor on device via `claw-sys`, tokio on host via
+# `claw-interface`), so `claw-core` no longer depends on a concrete executor.
+claw-memory = { path = "../claw-memory" }
+claw-skill = { path = "../claw-skill" }
+claw-context = { path = "../claw-context" }
+claw-permission = { path = "../claw-permission" }
+# The tool runtime used by core agents.
+claw-tool = { path = "../claw-tool" }
+# Flat production diagnostics. Compile-time level ceilings are selected by the
+# final application through `log`'s max-level features.
+log = "0.4"
+# Observability facade reserved for the trace instrumentation pass. `log-always`
+# is intentionally NOT enabled: with a real subscriber it would double-emit every
+# event (once via the log bridge, once via the subscriber). `std` kept;
+# `attributes` dropped to avoid the `syn` build cost until `#[instrument]` is
+# actually used.
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+strum = { version = "0.28", features = ["derive"] }
+thiserror = "2"
+
+[target.'cfg(target_os = "espidf")'.dependencies]
+
+[build-dependencies]
+# The build script parses the agent manifest JSON at compile time and generates
+# typed catalog entries into `OUT_DIR`. `quote`/`proc-macro2` build the
+# generated source as a typed token stream (no `syn`, so no extra build cost).
+# `anyhow` is build-only: it gives the generator ergonomic, context-rich errors
+# and never reaches the device image.
+anyhow = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+quote = "1"
+proc-macro2 = "1"
+claw-tool = { path = "../claw-tool", features = ["build-support"] }
+
+[dev-dependencies]
+# Host-target live backends (`diskfs`/`realhttp`/`stdthread`) plus hermetic
+# doubles (`test-doubles`) shared from claw-interface (tests only).
+claw-interface = { path = "../claw-interface", features = [
+    "test-doubles",
+    "diskfs",
+    "realhttp",
+    "stdthread",
+] }
+# Never-compacts `NoopCompactor` shared from claw-memory (tests only).
+claw-memory = { path = "../claw-memory", features = ["compactor-stub"] }
+# `block_on` for tests (smol family; replaces the removed `claw_utils::block_on`).
+futures-lite = "2"
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+unwrap_used = "deny"
+expect_used = "deny"
+indexing_slicing = "deny"
+panic = "deny"
+todo = "warn"
+unimplemented = "warn"
+unreachable = "warn"
+arithmetic_side_effects = "deny"

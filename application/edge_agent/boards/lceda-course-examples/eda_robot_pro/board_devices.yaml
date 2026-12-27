@@ -11,12 +11,8 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      dac_max_channel: 1
-      dac_channel_mask: "1"
-      dac_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
 
   # INMP441: I2S MEMS microphone (I2S0 STD RX)
   - name: audio_adc
@@ -26,10 +22,5 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 1
-      adc_channel_mask: "1"
-      adc_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_in
-
+      - i2s_name: i2s_audio_in

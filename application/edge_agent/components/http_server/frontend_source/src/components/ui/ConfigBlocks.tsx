@@ -1,18 +1,13 @@
-import {
-  createSignal,
-  createEffect,
-  Show,
-  type Component,
-  type JSX,
-  type ParentComponent,
-} from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { createEffect, createSignal, Show, type Component, type ParentComponent } from 'solid-js';
 
 /* Aligns with ImPage: flat list + row header + tinted body. */
 
 const ROW_CLASS =
-  'flex items-center gap-3 py-3 px-5 hover:bg-white/[0.015] transition-colors select-none';
+  'flex items-center gap-3 py-3 page-inset hover:bg-white/[0.015] transition-colors select-none';
 
-const BODY_CLASS = 'px-5 pb-5 pt-1 bg-white/[0.015] border-t border-[var(--color-border-subtle)]';
+const BODY_CLASS =
+  'page-inset pb-5 pt-1 bg-white/[0.015] border-t border-[var(--color-border-subtle)]';
 
 export const ChevronIcon: Component<{ open: boolean }> = (props) => (
   <svg
@@ -37,7 +32,7 @@ type StaticConfigBlockProps = { title: string; class?: string };
 /** Non-collapsible block: title row + always-visible body (ImPage-style, no chevron). */
 export const StaticConfigBlock: ParentComponent<StaticConfigBlockProps> = (props) => (
   <div class={props.class}>
-    <div class="flex items-center gap-3 py-3 px-5 select-none">
+    <div class="flex items-center gap-3 py-3 page-inset select-none">
       <span class="text-[0.9rem] font-semibold text-[var(--color-text-primary)] truncate">
         {props.title}
       </span>
@@ -60,11 +55,12 @@ type CollapsibleConfigBlockProps = {
 export const CollapsibleConfigBlock: ParentComponent<CollapsibleConfigBlockProps> = (props) => {
   const [open, setOpen] = createSignal(props.defaultOpen ?? true);
 
-  createEffect(() => {
-    if (props.open !== undefined) {
-      setOpen(props.open);
-    }
-  });
+  createEffect(
+    () => props.open,
+    (next) => {
+      if (next !== undefined) setOpen(next);
+    },
+  );
 
   const applyOpen = (next: boolean) => {
     if (props.open === undefined) {
@@ -81,8 +77,8 @@ export const CollapsibleConfigBlock: ParentComponent<CollapsibleConfigBlockProps
         class={[ROW_CLASS, 'cursor-pointer'].join(' ')}
         onClick={toggle}
         role="button"
-        aria-expanded={open()}
-        tabIndex={0}
+        aria-expanded={open() ? 'true' : 'false'}
+        tabindex={0}
         onKeyDown={(e) => {
           if (e.key === 'Enter' || e.key === ' ') {
             e.preventDefault();

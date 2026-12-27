@@ -1,0 +1,2 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(mcp_server_enabled, 8, "true", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)

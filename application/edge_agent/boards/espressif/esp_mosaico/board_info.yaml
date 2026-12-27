@@ -1,0 +1,5 @@
+board: esp_mosaico
+chip: esp32s31
+version: 1.0.0
+description: "ESP-Mosaico ESP32-S31 board with CO5300 480x480 QSPI AMOLED and ES8311 audio"
+manufacturer: "ESPRESSIF"

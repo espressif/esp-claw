@@ -1,0 +1,2 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(display_brightness, 8, "80", SETTINGS_UINT, SETTINGS_LUA_PUBLIC, NULL, 1, 100)

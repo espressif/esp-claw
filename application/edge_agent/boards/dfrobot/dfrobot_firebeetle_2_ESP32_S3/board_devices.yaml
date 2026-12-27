@@ -35,7 +35,7 @@ devices:
           data_io_14: -1
           data_io_15: -1
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         frequency: 100000
 
   # DFR1092: 3.5" IPS 480x320, controller ST7365P (GDI FPC on FireBeetle 2 ESP32-S3)
@@ -65,10 +65,10 @@ devices:
         data_endian: LCD_RGB_DATA_ENDIAN_BIG
         vendor_config: NULL
     peripherals:
-      - name: spi_display
+      - spi_name: spi_display
 
   - name: lcd_brightness
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight

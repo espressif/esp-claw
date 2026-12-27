@@ -12,11 +12,11 @@
 #include <stdint.h>
 #include <string.h>
 
+#include "claw_lua_wait.h"
 #include "esp_bt.h"
 #include "esp_err.h"
 #include "esp_log.h"
 #include "freertos/FreeRTOS.h"
-#include "freertos/queue.h"
 #include "freertos/semphr.h"
 #include "freertos/task.h"
 #include "host/ble_att.h"
@@ -124,10 +124,11 @@ typedef struct {
 /* Module-wide runtime state shared by the Lua task and NimBLE callbacks. */
 typedef struct {
     SemaphoreHandle_t mutex;           /* Recursive mutex for selected shared runtime state */
-    SemaphoreHandle_t host_sync_sem;   /* Signaled by lua_ble_on_sync after host ready */
+    portMUX_TYPE host_sync_lock;       /* Protects host_synced and host_sync_waker */
+    claw_lua_waker_handle_t host_sync_waker; /* Woken by lua_ble_on_sync after host ready */
     SemaphoreHandle_t host_exit_sem;   /* Signaled when nimble_port_run() returns */
     SemaphoreHandle_t disconnect_sem;  /* Signaled on each GAP disconnect during deinit wait */
-    QueueHandle_t event_queue;         /* Fixed-length queue of lua_ble_event_t pointers */
+    claw_lua_event_queue_handle_t event_queue; /* Fixed-length queue of lua_ble_event_t pointers */
     int event_callback_ref;            /* LUA_REGISTRYINDEX ref to Lua on_event callback; LUA_NOREF if unset */
     uint32_t event_dropped;            /* Count of events dropped because queue was full */
     bool stack_inited;                 /* ble.init() completed successfully */
@@ -196,7 +197,6 @@ extern const char *TAG;
 
 extern lua_ble_runtime_t s_ble_rt;
 
-#define s_host_sync_sem (s_ble_rt.host_sync_sem)
 #define s_host_exit_sem (s_ble_rt.host_exit_sem)
 #define s_disconnect_sem (s_ble_rt.disconnect_sem)
 #define s_event_queue (s_ble_rt.event_queue)
@@ -302,6 +302,18 @@ lua_ble_event_t *lua_ble_event_alloc(void);
 
 /** @brief Free an event struct and its optional payload from lua_ble_event_alloc. */
 void lua_ble_event_free(lua_ble_event_t *event);
+
+/** @brief Event queue drop callback freeing an evicted or drained lua_ble_event_t*. */
+void lua_ble_event_drop_cb(void *item, void *user_ctx);
+
+/** @brief Register wait.any metatable for ble.events() userdata. */
+void lua_ble_events_register_metatable(lua_State *L);
+
+/** @brief Lua API: ble.events() - return a wait.any-compatible event source handle. */
+int lua_ble_events_source(lua_State *L);
+
+/** @brief Signal host sync readiness and wake any waiting ble.init() job. */
+void lua_ble_host_sync_signal(void);
 
 /** @brief Copy payload into event->data. */
 esp_err_t lua_ble_event_set_data(lua_ble_event_t *event, const uint8_t *data, uint16_t data_len);

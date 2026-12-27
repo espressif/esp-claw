@@ -1,0 +1,12 @@
+idf_component_register(
+    SRCS
+        "src/lua_module_wifi.c"
+    INCLUDE_DIRS
+        "src"
+    REQUIRES
+        claw_lua_runtime
+        esp_timer
+        esp_wifi
+        freertos
+        wifi_manager
+)

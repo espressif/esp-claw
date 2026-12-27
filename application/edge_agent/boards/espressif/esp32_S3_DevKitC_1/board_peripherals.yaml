@@ -4,6 +4,7 @@ version: 1.0.0
 peripherals:
   - name: rmt_tx
     type: rmt
+    init_skip: true
     role: tx
     config:
       gpio_num: 38

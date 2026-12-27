@@ -175,27 +175,30 @@ local function run()
   local info, stat_error = storage.stat(input)
   if not info then error("cannot stat input: " .. tostring(stat_error), 0) end
   if info.type ~= "file" or info.size > MAX_BDF_BYTES then error("input BDF must be a file no larger than 2 MiB", 0) end
-  local source = storage.read_file(input)
-  local font = parse_bdf(source)
-  source = nil
+  local font
+  do
+    local file <close> = assert(io.open(input, "rb"))
+    font = parse_bdf(file:read("a"))
+  end
   collectgarbage()
   local data, fallback = encode_dfn(font)
   local temporary = output .. ".tmp"
-  if storage.exists(temporary) then storage.remove(temporary) end
+  os.remove(temporary)
   local ok, err = pcall(function()
-    storage.write_file(temporary, data)
-    if storage.exists(output) then storage.remove(output) end
-    storage.rename(temporary, output)
+    local file <close> = assert(io.open(temporary, "wb"))
+    assert(file:write(data) and file:close())
+    os.remove(output)
+    assert(os.rename(temporary, output))
   end)
   if not ok then
-    if storage.exists(temporary) then storage.remove(temporary) end
+    os.remove(temporary)
     error(err, 0)
   end
   print(json.encode({ ok = true, format = "DFN1", input = input, output = output, glyphs = #font.glyphs, skipped = font.skipped,
     ascent = font.ascent, descent = font.descent, fallback = fallback, bytes = #data }))
 end
 
-local ok, err = xpcall(run, debug.traceback)
+local ok, err = xpcall(run, tostring)
 if not ok then
   print("[bdf_font_converter] ERROR: " .. tostring(err))
   error(err, 0)

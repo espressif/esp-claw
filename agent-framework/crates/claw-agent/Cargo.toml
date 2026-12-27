@@ -1,0 +1,75 @@
+[package]
+name = "claw-agent"
+authors = ["Finn(Ziheng) Sheng <zsheng2@ncsu.edu>", "Finn(Ziheng) Sheng <robcholz00@gmail.com>"]
+version = "0.1.0"
+edition = "2021"
+description = "Assembled agent-system API over claw-core runtime and Sessions"
+
+[lib]
+name = "claw_agent"
+path = "src/lib.rs"
+
+[[test]]
+name = "builtin_tool_matrix"
+required-features = ["multiagent"]
+
+[[test]]
+name = "nested_subagent_join"
+required-features = ["multiagent"]
+
+[[test]]
+name = "subagent_lifecycle_matrix"
+required-features = ["multiagent"]
+
+[[test]]
+name = "cache_counter_trace"
+required-features = ["cache_profile"]
+
+[features]
+# Concepts:
+# - target selection is Cargo/rustc cfg (`target_os = "espidf"` vs host), not a
+#   feature. The firmware path reaches ESP-IDF implementations through
+#   `claw-cabi` + `claw-sys`.
+# - `cache_profile` forwards provider usage support.
+#
+# `claw-agent` is the public feature-selection boundary. It forwards every
+# optional runtime-shape choice so consumers never need to configure an
+# implementation crate directly.
+multiagent = ["claw-core/multiagent"]
+intrusive-observability = ["claw-core/intrusive-observability"]
+# Provider token/cache usage diagnostics.
+cache_profile = [
+    "claw-api/cache_profile",
+    "claw-core/cache_profile",
+]
+
+[dependencies]
+claw-skill = { path = "../claw-skill" }
+claw-core = { path = "../claw-core", default-features = false }
+claw-api = { path = "../claw-api" }
+claw-persistence = { path = "../claw-persistence" }
+claw-tool = { path = "../claw-tool" }
+# `claw-agent` consumes only the DI trait surface (`ClawFs` / `ClawHttp`).
+# Applications select concrete host or device backends at their own boundary.
+claw-interface = { path = "../claw-interface" }
+thiserror = "2"
+
+[dev-dependencies]
+# Host-only dependencies used by tests and the `tool_submit_loop` API example.
+anyhow = "1"
+claw-log = { path = "../claw-log" }
+tokio = { version = "1.52.3", features = ["macros", "rt-multi-thread", "sync", "time"] }
+# In-memory fs + scripted HTTP doubles so the end-to-end tests run hermetically
+# (no network, no API key) entirely through the public API; `stdthread` is the
+# host-target executor backend used by agent tests.
+claw-interface = { path = "../claw-interface", features = [
+    "test-doubles",
+    "diskfs",
+    "stdthread",
+    "tokioexecutor",
+] }
+serde_json = "1"
+tracing = { version = "0.1", default-features = false, features = ["std"] }
+# `block_on` for tests (smol family; replaces the removed local spin executor).
+futures-lite = "2"
+tempdir = "0.3"

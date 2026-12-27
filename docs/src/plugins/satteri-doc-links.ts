@@ -159,14 +159,14 @@ export function satteriDocLinks(options: SatteriDocLinksOptions = {}): MdastPlug
     link(node, ctx) {
       if (ALIAS_RE.test(node.url)) {
         const locale = localeFromFileURL(ctx.fileURL);
-        ctx.setProperty(node, 'url', resolveAlias(node.url, locale, base));
+        ctx.setField(node, 'url', resolveAlias(node.url, locale, base));
       }
     },
 
     image(node, ctx) {
       if (ALIAS_RE.test(node.url)) {
         const locale = localeFromFileURL(ctx.fileURL);
-        ctx.setProperty(node, 'url', resolveAlias(node.url, locale, base));
+        ctx.setField(node, 'url', resolveAlias(node.url, locale, base));
       }
     },
 

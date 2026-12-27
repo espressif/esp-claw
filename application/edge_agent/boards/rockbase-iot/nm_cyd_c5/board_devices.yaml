@@ -24,7 +24,7 @@ devices:
         data_endian: LCD_RGB_DATA_ENDIAN_BIG
         vendor_config: NULL
     peripherals:
-      - name: spi_display
+      - spi_name: spi_display
 
   - name: lcd_brightness
     type: ledc_ctrl
@@ -32,7 +32,7 @@ devices:
     config:
       default_percent: 100
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight
 
   - name: led_strip
     chip: ws2812
@@ -57,7 +57,7 @@ devices:
         cs_gpio_num: 10
         frequency: SDMMC_FREQ_DEFAULT
     peripherals:
-      - name: spi_display
+      - spi_name: spi_display
 
   - name: lcd_touch
     chip: xpt2046

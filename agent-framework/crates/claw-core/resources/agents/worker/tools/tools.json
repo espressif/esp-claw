@@ -1,0 +1,6 @@
+{
+  "tool_blacklist": [
+    "plan",
+    "profile"
+  ]
+}

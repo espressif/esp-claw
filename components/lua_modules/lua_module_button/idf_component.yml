@@ -1,3 +1,6 @@
 ## IDF Component Manager Manifest File
 dependencies:
-  espressif/button: "*"
+  espressif/button:
+    version: "*"
+    rules:
+      - if: "target != linux"

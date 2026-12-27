@@ -1,0 +1,9 @@
+menu "Lua audio"
+    config AUDIO_PLAYBACK_MAX_INSTANCES
+        int "Concurrent media decoder instances"
+        range 1 4
+        default 2
+        help
+            Bounds the decoder and native player instances sharing one audio service.
+            Native engine tasks and buffers also consume memory outside Lua VM budgets.
+endmenu

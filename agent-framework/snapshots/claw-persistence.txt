@@ -1,0 +1,70 @@
+pub mod claw_persistence
+pub enum claw_persistence::DurablePartError
+pub claw_persistence::DurablePartError::Decode(alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync + 'static)>)
+pub claw_persistence::DurablePartError::Encode(alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync + 'static)>)
+pub claw_persistence::DurablePartError::InvalidState(&'static str)
+impl claw_persistence::DurablePartError
+pub fn claw_persistence::DurablePartError::decode(impl core::error::Error + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub fn claw_persistence::DurablePartError::encode(impl core::error::Error + core::marker::Send + core::marker::Sync + 'static) -> Self
+pub enum claw_persistence::PersistenceError
+pub claw_persistence::PersistenceError::Codec(alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync + 'static)>)
+pub claw_persistence::PersistenceError::CorruptState(alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync + 'static)>)
+pub claw_persistence::PersistenceError::EmptyDirectory
+pub claw_persistence::PersistenceError::InvalidCollection
+pub claw_persistence::PersistenceError::InvalidCollection::name: alloc::string::String
+pub claw_persistence::PersistenceError::InvalidSingleton
+pub claw_persistence::PersistenceError::InvalidSingleton::name: alloc::string::String
+pub claw_persistence::PersistenceError::StateAlreadyRegistered
+pub claw_persistence::PersistenceError::StateAlreadyRegistered::instance_id: core::option::Option<claw_persistence::InstanceId>
+pub claw_persistence::PersistenceError::StateAlreadyRegistered::name: alloc::string::String
+pub claw_persistence::PersistenceError::Storage(alloc::boxed::Box<(dyn core::error::Error + core::marker::Send + core::marker::Sync + 'static)>)
+pub claw_persistence::PersistenceError::TypeMismatch
+pub claw_persistence::PersistenceError::TypeMismatch::actual: &'static str
+pub claw_persistence::PersistenceError::TypeMismatch::expected: &'static str
+pub claw_persistence::PersistenceError::TypeMismatch::kind: &'static str
+pub claw_persistence::PersistenceError::TypeMismatch::name: alloc::string::String
+pub struct claw_persistence::Collection<'a, Filesystem: claw_interface::fs::ClawFs, T>
+impl<Filesystem, T> claw_persistence::Collection<'_, Filesystem, T> where Filesystem: claw_interface::fs::ClawFs, T: claw_persistence::DurableStateCodec + core::marker::Send + 'static
+pub fn claw_persistence::Collection<'_, Filesystem, T>::list(&self) -> core::result::Result<alloc::vec::Vec<claw_persistence::InstanceId>, claw_persistence::PersistenceError>
+pub fn claw_persistence::Collection<'_, Filesystem, T>::load(&self, &claw_persistence::InstanceId) -> core::result::Result<core::option::Option<T>, claw_persistence::PersistenceError>
+pub fn claw_persistence::Collection<'_, Filesystem, T>::register(&self, &claw_persistence::InstanceId, &claw_persistence::DurableState<T>) -> core::result::Result<(), claw_persistence::PersistenceError>
+pub fn claw_persistence::Collection<'_, Filesystem, T>::remove(&self, &claw_persistence::InstanceId) -> core::result::Result<(), claw_persistence::PersistenceError>
+pub struct claw_persistence::DurableState<T>
+impl<T> claw_persistence::DurableState<T>
+pub fn claw_persistence::DurableState<T>::get(&self) -> impl core::ops::deref::Deref<Target = T> + '_
+pub fn claw_persistence::DurableState<T>::get_mut(&self) -> impl core::ops::deref::DerefMut<Target = T> + '_
+pub fn claw_persistence::DurableState<T>::new(T) -> Self
+pub fn claw_persistence::DurableState<T>::replace(&self, T)
+impl<T> core::clone::Clone for claw_persistence::DurableState<T>
+pub fn claw_persistence::DurableState<T>::clone(&self) -> Self
+pub struct claw_persistence::InstanceId(_)
+impl claw_persistence::InstanceId
+pub fn claw_persistence::InstanceId::as_str(&self) -> &str
+pub fn claw_persistence::InstanceId::new(impl core::convert::Into<alloc::string::String>) -> core::result::Result<Self, claw_persistence::InvalidInstanceId>
+pub struct claw_persistence::InvalidInstanceId
+impl claw_persistence::InvalidInstanceId
+pub fn claw_persistence::InvalidInstanceId::as_str(&self) -> &str
+pub struct claw_persistence::Persistence<Filesystem: claw_interface::fs::ClawFs>
+impl<Filesystem: claw_interface::fs::ClawFs> claw_persistence::Persistence<Filesystem>
+pub fn claw_persistence::Persistence<Filesystem>::collection<T>(&self, impl core::convert::Into<alloc::string::String>) -> core::result::Result<claw_persistence::Collection<'_, Filesystem, T>, claw_persistence::PersistenceError> where T: claw_persistence::DurableStateCodec + core::marker::Send + 'static
+pub fn claw_persistence::Persistence<Filesystem>::maybe_persist(&self) -> core::result::Result<(), claw_persistence::PersistenceError>
+pub fn claw_persistence::Persistence<Filesystem>::new(alloc::rcs::arc::Arc<Filesystem>, impl core::convert::Into<alloc::string::String>) -> core::result::Result<Self, claw_persistence::PersistenceError>
+pub fn claw_persistence::Persistence<Filesystem>::singleton<T>(&self, impl core::convert::Into<alloc::string::String>) -> core::result::Result<claw_persistence::Singleton<'_, Filesystem, T>, claw_persistence::PersistenceError> where T: claw_persistence::DurableStateCodec + core::marker::Send + 'static
+pub struct claw_persistence::Singleton<'a, Filesystem: claw_interface::fs::ClawFs, T>
+impl<Filesystem, T> claw_persistence::Singleton<'_, Filesystem, T> where Filesystem: claw_interface::fs::ClawFs, T: claw_persistence::DurableStateCodec + core::marker::Send + 'static
+pub fn claw_persistence::Singleton<'_, Filesystem, T>::load(&self) -> core::result::Result<core::option::Option<T>, claw_persistence::PersistenceError>
+pub fn claw_persistence::Singleton<'_, Filesystem, T>::register(&self, &claw_persistence::DurableState<T>) -> core::result::Result<(), claw_persistence::PersistenceError>
+pub fn claw_persistence::Singleton<'_, Filesystem, T>::remove(&self) -> core::result::Result<(), claw_persistence::PersistenceError>
+pub struct claw_persistence::StateBlob<'a>
+pub claw_persistence::StateBlob::bytes: alloc::borrow::Cow<'a, [u8]>
+impl<'a> claw_persistence::StateBlob<'a>
+pub fn claw_persistence::StateBlob<'a>::as_slice(&self) -> claw_persistence::StateSlice<'_>
+pub fn claw_persistence::StateBlob<'a>::into_owned(self) -> claw_persistence::StateBlob<'static>
+pub struct claw_persistence::StateSlice<'a>
+pub claw_persistence::StateSlice::bytes: &'a [u8]
+pub trait claw_persistence::DurableStateCodec: core::marker::Sized
+pub const claw_persistence::DurableStateCodec::SCHEMA_VERSION: claw_persistence::SchemaVersion
+pub fn claw_persistence::DurableStateCodec::decode_state(claw_persistence::SchemaVersion, claw_persistence::StateSlice<'_>) -> core::result::Result<Self, claw_persistence::DurablePartError>
+pub fn claw_persistence::DurableStateCodec::encode_state(&self) -> core::result::Result<claw_persistence::StateBlob<'_>, claw_persistence::DurablePartError>
+pub type claw_persistence::SchemaVersion = u32
+pub type claw_persistence::SharedPersistence<Filesystem> = alloc::rcs::arc::Arc<claw_persistence::Persistence<Filesystem>>

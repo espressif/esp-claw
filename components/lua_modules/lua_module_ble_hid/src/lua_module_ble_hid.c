@@ -9,7 +9,8 @@
 #include <stdint.h>
 #include <string.h>
 
-#include "cap_lua.h"
+#include "claw_lua_module.h"
+#include "claw_lua_wait.h"
 #include "esp_bt.h"
 #include "esp_err.h"
 #include "esp_hidd.h"
@@ -116,7 +117,8 @@ typedef struct {
     lua_CFunction fn;
 } lua_hid_fn_t;
 
-static SemaphoreHandle_t s_host_sync_sem;
+static portMUX_TYPE s_host_sync_lock = portMUX_INITIALIZER_UNLOCKED;
+static claw_lua_waker_handle_t s_host_sync_waiter;
 static bool s_stack_inited;
 static bool s_host_synced;
 static bool s_controller_inited_by_ble_hid;
@@ -272,6 +274,48 @@ static void ble_hid_on_reset(int reason)
     }
 }
 
+static bool ble_hid_sync_ready(void *ctx)
+{
+    (void)ctx;
+    portENTER_CRITICAL(&s_host_sync_lock);
+    bool synced = s_host_synced;
+    portEXIT_CRITICAL(&s_host_sync_lock);
+    return synced;
+}
+
+static void ble_hid_sync_bind(void *ctx, claw_lua_wait_node_t *node)
+{
+    (void)ctx;
+    claw_lua_waker_handle_t incoming = node ? node->waker : NULL;
+    claw_lua_waker_handle_t old = NULL;
+    if (incoming) {
+        claw_lua_waker_retain(incoming);
+    }
+    portENTER_CRITICAL(&s_host_sync_lock);
+    old = s_host_sync_waiter;
+    s_host_sync_waiter = incoming;
+    portEXIT_CRITICAL(&s_host_sync_lock);
+    claw_lua_waker_release(old);
+}
+
+static void ble_hid_sync_unbind(void *ctx, claw_lua_wait_node_t *node)
+{
+    (void)ctx;
+    (void)node;
+    claw_lua_waker_handle_t old = NULL;
+    portENTER_CRITICAL(&s_host_sync_lock);
+    old = s_host_sync_waiter;
+    s_host_sync_waiter = NULL;
+    portEXIT_CRITICAL(&s_host_sync_lock);
+    claw_lua_waker_release(old);
+}
+
+static const claw_lua_wait_ops_t s_host_sync_ops = {
+    .ready = ble_hid_sync_ready,
+    .bind = ble_hid_sync_bind,
+    .unbind = ble_hid_sync_unbind,
+};
+
 static void ble_hid_on_sync(void)
 {
     int rc;
@@ -290,9 +334,17 @@ static void ble_hid_on_sync(void)
         ESP_LOGE(TAG, "ble_hs_id_infer_auto failed rc=%d", rc);
     }
 
+    claw_lua_waker_handle_t wake = NULL;
+    portENTER_CRITICAL(&s_host_sync_lock);
     s_host_synced = true;
-    if (s_host_sync_sem) {
-        (void)xSemaphoreGive(s_host_sync_sem);
+    wake = s_host_sync_waiter;
+    if (wake) {
+        claw_lua_waker_retain(wake);
+    }
+    portEXIT_CRITICAL(&s_host_sync_lock);
+    if (wake) {
+        claw_lua_waker_wake(wake);
+        claw_lua_waker_release(wake);
     }
 }
 
@@ -501,13 +553,6 @@ static esp_err_t ble_hid_stack_prepare(void)
         return ESP_OK;
     }
 
-    if (s_host_sync_sem == NULL) {
-        s_host_sync_sem = xSemaphoreCreateBinary();
-        if (s_host_sync_sem == NULL) {
-            return ESP_ERR_NO_MEM;
-        }
-    }
-
     err = ble_hid_controller_start();
     if (err != ESP_OK) {
         return err;
@@ -523,7 +568,7 @@ static esp_err_t ble_hid_stack_prepare(void)
     return ESP_OK;
 }
 
-static esp_err_t ble_hid_stack_start(void)
+static esp_err_t ble_hid_stack_start(lua_State *L)
 {
     esp_err_t err;
 
@@ -558,13 +603,20 @@ static esp_err_t ble_hid_stack_start(void)
         return ESP_FAIL;
     }
 
+    portENTER_CRITICAL(&s_host_sync_lock);
     s_host_synced = false;
+    portEXIT_CRITICAL(&s_host_sync_lock);
     nimble_port_freertos_init(ble_hid_host_task);
     s_host_task_started = true;
 
-    if (xSemaphoreTake(s_host_sync_sem, pdMS_TO_TICKS(BLE_HID_HOST_SYNC_TIMEOUT_MS)) != pdTRUE) {
-        ESP_LOGE(TAG, "NimBLE host sync timeout");
-        return ESP_ERR_TIMEOUT;
+    const claw_lua_wait_source_t sync_src = {.ops = &s_host_sync_ops};
+    claw_lua_wait_result_t wait_res = claw_lua_wait_one_try(L, &sync_src, BLE_HID_HOST_SYNC_TIMEOUT_MS);
+    if (wait_res != CLAW_LUA_WAIT_READY) {
+        if (wait_res == CLAW_LUA_WAIT_TIMEOUT) {
+            ESP_LOGE(TAG, "NimBLE host sync timeout");
+            return ESP_ERR_TIMEOUT;
+        }
+        return ESP_ERR_INVALID_STATE;
     }
 
     s_stack_inited = true;
@@ -959,18 +1011,21 @@ static esp_err_t send_mouse(int8_t x, int8_t y, int8_t wheel, int8_t pan)
     return send_report(REPORT_ID_MOUSE, data, sizeof(data));
 }
 
-static esp_err_t keyboard_press_release(uint8_t modifier, const uint8_t *keys, size_t key_count)
+static esp_err_t keyboard_press_release(lua_State *L, uint8_t modifier, const uint8_t *keys, size_t key_count)
 {
     esp_err_t err = send_keyboard(modifier, keys, key_count);
     if (err != ESP_OK) {
         return err;
     }
-    vTaskDelay(pdMS_TO_TICKS(KEY_HOLD_MS));
+    claw_lua_wait_result_t res = claw_lua_wait_any_try(L, NULL, 0, KEY_HOLD_MS, NULL);
     err = send_keyboard(0, NULL, 0);
+    if (res == CLAW_LUA_WAIT_STOPPED) {
+        claw_lua_runtime_check_interrupt(L);
+    }
     if (err != ESP_OK) {
         return err;
     }
-    vTaskDelay(pdMS_TO_TICKS(KEY_RELEASE_MS));
+    claw_lua_sleep_ms(L, KEY_RELEASE_MS);
     return ESP_OK;
 }
 
@@ -993,7 +1048,7 @@ static esp_err_t release_all(bool notify)
     return send_mouse(0, 0, 0, 0);
 }
 
-static esp_err_t init_hid_device(const char *name)
+static esp_err_t init_hid_device(lua_State *L, const char *name)
 {
     esp_hid_device_config_t config = {
         .vendor_id = 0x303a,
@@ -1020,10 +1075,12 @@ static esp_err_t init_hid_device(const char *name)
         s_hid_dev = NULL;
         return err;
     }
-    err = ble_hid_stack_start();
+    err = ble_hid_stack_start(L);
     if (err != ESP_OK) {
+        (void)ble_hid_stack_stop();
         (void)esp_hidd_dev_deinit(s_hid_dev);
         s_hid_dev = NULL;
+        claw_lua_runtime_check_interrupt(L);
         return err;
     }
     s_status.initialized = true;
@@ -1045,7 +1102,7 @@ static int lua_ble_hid_init(lua_State *L)
     if (strlen(name) > LUA_HID_NAME_MAX) {
         return luaL_error(L, "name length must be <= %d", LUA_HID_NAME_MAX);
     }
-    return push_result(L, init_hid_device(name));
+    return push_result(L, init_hid_device(L, name));
 }
 
 static int lua_ble_hid_deinit(lua_State *L)
@@ -1124,13 +1181,16 @@ static int lua_ble_hid_media(lua_State *L)
         if (err != ESP_OK) {
             return push_result(L, err);
         }
-        vTaskDelay(pdMS_TO_TICKS(press_ms));
+        claw_lua_wait_result_t wait_res = claw_lua_wait_any_try(L, NULL, 0, press_ms, NULL);
         err = send_consumer(0);
+        if (wait_res == CLAW_LUA_WAIT_STOPPED) {
+            claw_lua_runtime_check_interrupt(L);
+        }
         if (err != ESP_OK) {
             return push_result(L, err);
         }
         if (i + 1 < repeats) {
-            vTaskDelay(pdMS_TO_TICKS(CONSUMER_RELEASE_GAP_MS));
+            claw_lua_sleep_ms(L, CONSUMER_RELEASE_GAP_MS);
         }
     }
     lua_pushboolean(L, 1);
@@ -1145,7 +1205,7 @@ static int lua_ble_hid_key(lua_State *L)
     if (!lookup(s_keys, sizeof(s_keys) / sizeof(s_keys[0]), name, &key)) {
         return luaL_error(L, "unsupported keyboard key: %s", name);
     }
-    return push_result(L, keyboard_press_release(0, &key, 1));
+    return push_result(L, keyboard_press_release(L, 0, &key, 1));
 }
 
 static int lua_ble_hid_combo(lua_State *L)
@@ -1172,7 +1232,7 @@ static int lua_ble_hid_combo(lua_State *L)
             return luaL_error(L, "unsupported keyboard key or modifier: %s", name);
         }
     }
-    return push_result(L, keyboard_press_release(modifier, keys, key_count));
+    return push_result(L, keyboard_press_release(L, modifier, keys, key_count));
 }
 
 static int lua_ble_hid_text(lua_State *L)
@@ -1184,7 +1244,7 @@ static int lua_ble_hid_text(lua_State *L)
         uint8_t modifier = 0;
         uint8_t key = 0;
         if (!ascii_lookup(text[i], &modifier, &key)) {
-            return luaL_error(L, "unsupported text character at byte %u", (unsigned int)i + 1);
+            return luaL_error(L, "unsupported text character at byte %I", (lua_Integer)(i + 1));
         }
     }
     for (size_t i = 0; i < len; i++) {
@@ -1192,11 +1252,11 @@ static int lua_ble_hid_text(lua_State *L)
         uint8_t key = 0;
         esp_err_t err;
         (void)ascii_lookup(text[i], &modifier, &key);
-        err = keyboard_press_release(modifier, &key, 1);
+        err = keyboard_press_release(L, modifier, &key, 1);
         if (err != ESP_OK) {
             return push_result(L, err);
         }
-        vTaskDelay(pdMS_TO_TICKS(TEXT_GAP_MS));
+        claw_lua_sleep_ms(L, TEXT_GAP_MS);
     }
     lua_pushboolean(L, 1);
     return 1;
@@ -1244,9 +1304,13 @@ static int lua_ble_hid_mouse_button(lua_State *L)
     if (err != ESP_OK) {
         return push_result(L, err);
     }
-    vTaskDelay(pdMS_TO_TICKS(MOUSE_CLICK_MS));
+    claw_lua_wait_result_t wait_res = claw_lua_wait_any_try(L, NULL, 0, MOUSE_CLICK_MS, NULL);
     s_mouse_buttons &= (uint8_t)~mask;
-    return push_result(L, send_mouse(0, 0, 0, 0));
+    err = send_mouse(0, 0, 0, 0);
+    if (wait_res == CLAW_LUA_WAIT_STOPPED) {
+        claw_lua_runtime_check_interrupt(L);
+    }
+    return push_result(L, err);
 }
 
 static int lua_ble_hid_release_all(lua_State *L)
@@ -1322,7 +1386,9 @@ int luaopen_ble_hid(lua_State *L)
     return 1;
 }
 
-esp_err_t lua_module_ble_hid_register(void)
+esp_err_t lua_module_ble_hid_register(claw_lua_runtime_handle_t runtime)
 {
-    return cap_lua_register_module(LUA_MODULE_BLE_HID_NAME, luaopen_ble_hid);
+    return claw_lua_runtime_register_module(runtime, LUA_MODULE_BLE_HID_NAME, luaopen_ble_hid, NULL, NULL);
 }
+
+CLAW_LUA_MODULE_DEFINE(lua_module_ble_hid_desc, "ble_hid", lua_module_ble_hid_register);

@@ -17,7 +17,7 @@ devices:
       output_io_level_mask: [0, 1, 1, 0, 0, 1, 1, 1]
       input_io_mask: [5, 9, 10, 11]
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: [0x40]
 
   - name: audio_dac
@@ -27,12 +27,8 @@ devices:
     config:
       adc_enabled: false
       dac_enabled: true
-      dac_max_channel: 2
-      dac_channel_mask: "11"
-      dac_init_gain: 0
-      mclk_enabled: false
     peripherals:
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
 
   - name: audio_adc
     chip: internal
@@ -41,13 +37,10 @@ devices:
     config:
       adc_enabled: true
       dac_enabled: false
-      adc_max_channel: 2
-      adc_channel_mask: "11"
-      adc_channel_labels: [FC, RE]
-      adc_init_gain: 0
-      mclk_enabled: false
+      adc_cfg:
+        label: [RE, FC]
     peripherals:
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
 
   - name: fs_sdcard
     type: fs_fat
@@ -109,8 +102,8 @@ devices:
           vsync_pulse_width: 4
           vsync_front_porch: 20
     peripherals:
-      - name: ldo_mipi
-      - name: dsi_display
+      - ldo_name: ldo_mipi
+      - dsi_name: dsi_display
 
   - name: lcd_touch
     chip: gt911
@@ -132,7 +125,7 @@ devices:
           mirror_x: false
           mirror_y: false
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: [0xba, 0x28]
 
   - name: lcd_brightness
@@ -141,4 +134,4 @@ devices:
     config:
       default_percent: 70
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight

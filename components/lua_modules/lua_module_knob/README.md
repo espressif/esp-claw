@@ -1,6 +1,18 @@
 # Lua Knob
 
-This module describes how to use a rotary encoder (knob) from Lua.
+Use `local knob = require("knob")` to read a rotary encoder and handle its events.
+
+## API
+
+| Function | Purpose |
+| --- | --- |
+| `knob.new(gpio_a, gpio_b, default_direction?)` | Create a knob handle, or return `nil, err`. |
+| `knob.on(handle, event, callback)` | Subscribe to an event; return `true` or `nil, err`. |
+| `knob.off(handle, event?)` | Remove one or all callbacks; return `true` or `nil, err`. |
+| `knob.dispatch(timeout_ms?)` | Dispatch pending events; return the number dispatched. |
+| `knob.get_count(handle)` | Return the current count as an integer. |
+| `knob.clear_count(handle)` | Reset the count to zero; return `true` or `nil, err`. |
+| `knob.close(handle)` | Release the knob handle; return `true` or `nil, err`. |
 
 ## How to call
 - Import it with `local knob = require("knob")`
@@ -10,7 +22,7 @@ This module describes how to use a rotary encoder (knob) from Lua.
 - Call `knob.on(handle, event, callback)` to subscribe to a knob event
 - Supported event names: `"left"`, `"right"`, `"h_lim"`, `"l_lim"`, `"zero"`
 - Call `knob.off(handle [, event])` to remove a subscription or clear all callbacks
-- Call `knob.dispatch()` to poll and dispatch pending knob events
+- Call `knob.dispatch([timeout_ms])` to poll or wait up to `timeout_ms` (default `0`) and dispatch pending knob events; handles are also usable as wait sources in `require("wait").any(...)`
 - Call `knob.get_count(handle)` to read the current count value
 - Call `knob.clear_count(handle)` to reset count to zero
 - Call `knob.close(handle)` when the handle is no longer needed

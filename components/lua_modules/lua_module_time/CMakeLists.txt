@@ -1,0 +1,18 @@
+idf_component_register(
+    SRCS
+        "src/service/claw_time_sync.c"
+        "src/service/claw_time_sync_service.c"
+        "src/service/time_settings.c"
+        "src/service/time_sync_settings.c"
+        "src/lua/lua_module_time.c"
+    INCLUDE_DIRS
+        "src/service"
+        "src/lua"
+    REQUIRES
+        settings
+        claw_lua_runtime
+        claw_utils
+        esp_netif
+        esp_timer
+        freertos
+)

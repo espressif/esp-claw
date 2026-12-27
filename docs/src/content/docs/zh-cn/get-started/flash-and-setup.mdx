@@ -1,0 +1,64 @@
+---
+title: 在线烧录与配网
+description: 使用浏览器在线烧录工具为开发板烧录 ESP-Claw 固件并完成初始配置。
+---
+
+import { Steps, Aside } from '@astrojs/starlight/components';
+import { LinkCard, LinkButton } from 'starlight-theme-nova/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+## 准备工作
+
+- 一块满足最低要求（至少 8 MB Flash、8 MB PSRAM）的已适配开发板，清单见 <LinkToSource relativePath="application/edge_agent/boards/" />。
+- 一根支持数据传输的 USB 数据线。
+- 一台安装 **Chrome** 或 **Edge** 浏览器的电脑（Web Serial 暂不支持 Firefox）。
+
+<Aside type="tip">
+  需要自行裁剪模块、修改源码或适配未内置的开发板？请参考 [从源码编译与烧录](@lang/develop/build-from-source)。
+</Aside>
+
+## 烧录与配置步骤
+
+<Steps>
+
+1. **连接开发板**
+
+   用数据线将开发板连到电脑。若开发板同时具备 `UART` 口和 `USB` 口（如面包板上的 ESP32-S3-DevKitC-1），优先连接标有 **UART** 的接口。
+
+2. **打开在线烧录工具并选择开发板**
+
+   <LinkCard title="打开在线烧录工具" href="@lang/flash" description="基于 Web Serial 的 ESP-Claw 一键烧录与串口控制台" />
+
+   点击页面上的「连接」选择串口，工具会自动探测芯片型号；随后选择你的厂商与开发板型号。
+
+   <Aside type="tip" title="保留既有配置">
+     默认情况下工具会烧录全部分区但**不擦除整片 Flash**，小版本升级时 NVS 配置通常会保留。如需彻底恢复出厂状态，可在高级选项中勾选擦除整片 Flash；若涉及分区表变化，请先阅读 [固件升级、备份与迁移](@lang/guides/upgrade-and-backup)。
+   </Aside>
+
+3. **配置 Wi-Fi**
+
+   点击烧录后，向导会尝试连接设备并进入 Wi-Fi 配置步骤。填入 2.4 GHz Wi-Fi（ESP32-C5 支持双频）的 SSID 与密码。
+
+   <Aside type="note" title="未能自动弹出配网向导？">
+     重启设备后连接设备发出的 SoftAP 热点（默认 `esp-claw-XXXXXX`），在浏览器访问 `http://esp-claw.local/` 完成配网，详见 [Web 控制台](@lang/guides/web-console)。
+   </Aside>
+
+4. **配置大模型、IM 与搜索引擎**
+
+   - **大模型（LLM）**：ESP-Mosaico 首次配置默认选择 `Trial`（联网后通过设备认证使用 `device-chat`，无需 API Key）；其他开发板或自定义模型可选择 OpenAI、阿里云百炼、Anthropic、DeepSeek 或自定义 Endpoint 并填入 API Key。
+     <Aside type="note" title="推荐强推理模型">
+       ESP-Claw 的自编程与多工具编排依赖强推理与工具调用能力，推荐选用 `gpt-5.4`、`qwen3.6-plus`、`claude-sonnet-4-6`、`deepseek-v4-pro` 或同等能力的模型。
+     </Aside>
+   - **IM 通道（可选，可多选）**：支持 Telegram、QQ Bot、飞书、微信 ClawBot，申请步骤见 [模型、IM 与搜索配置](@lang/guides/models-and-channels)。若暂不配置 IM，烧录后也可直接通过局域网 [Web 控制台](@lang/guides/web-console) 的在线聊天交互。
+   - **搜索引擎（可选）**：推荐配置 **Tavily**（在 [Tavily Dashboard](https://app.tavily.com/) 注册获取免费额度 Key），或 Bocha / Brave，用于实时联网检索与天气查询。
+
+5. **完成烧录并重启**
+
+   确认配置后点击「烧录」，完成后设备会自动重启并连入 Wi-Fi。
+
+</Steps>
+
+## 下一步
+
+<LinkButton href="@lang/get-started/first-interactions">10 分钟上手体验</LinkButton>
+<LinkButton href="@lang/guides/models-and-channels" variant="secondary">模型与 IM 详细配置</LinkButton>

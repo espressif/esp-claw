@@ -1,0 +1,78 @@
+---
+title: 开发与发布设备 App
+description: 构建带 launcher.json 的独立设备 App，通过本地 Lua 或 MCP 远程安装调试，并发布到 Skills Lab。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+import LinkToSource from '@/components/LinkToSource.astro';
+
+完整包规范见 <LinkToSource relativePath="components/lua_modules/lua_module_app/skills/app_creator/references/app-package-spec.md" /> 与 <LinkToSource relativePath="components/lua_modules/lua_module_app/README.md" />。
+
+**App** 是可在带屏设备的 System UI Launcher 中直接展示并点击启动（或通过 MCP 调试）的独立 Lua 应用包。与后台 Skill 不同，前台 App 通常拥有独立的交互界面并独占屏幕显示资源。
+
+## 包目录结构与配额
+
+```text
+apps/
+└── light_switch/
+    ├── launcher.json          # 必填：App 清单
+    ├── scripts/
+    │   └── main.lua           # 必填：entry 指定的入口脚本
+    └── assets/
+        └── icon.jpg           # 可选：Launcher 图标（Baseline JPEG，推荐 128x128）
+```
+
+- **存储根与覆盖关系**：固件内置 App 位于只读 SYSTEM `apps/`，用户 App 位于可写 DATA `apps/`；同 ID 时 DATA 覆盖 SYSTEM，卸载 DATA 覆盖包后会重新露出 SYSTEM 原包。
+- **配额限制**：单个包最多 **64 个文件**、总大小不超过 **2 MiB**、单文件不超过 **512 KiB**。
+- **独立边界**：App 与 Skill 各自拥有文件，不得互相引用对方目录中的文件。
+
+## 编写 `launcher.json`
+
+```json
+{
+  "schema_version": 1,
+  "id": "light_switch",
+  "display_name": "Light",
+  "entry": "scripts/main.lua",
+  "icon": "assets/icon.jpg",
+  "args": {},
+  "order": 10,
+  "visible": true
+}
+```
+
+关键字段约束：
+- `schema_version` 必须为 `1`；清单序列化后不得超过 **4096 字节**。
+- `id` 必须匹配目录名（1–63 个 ASCII 字母、数字、`_` 或 `-`）。
+- `entry` 必须指向包内存在的 `.lua` 相对路径，解析后的绝对路径不得超过 255 字节，且不能包含 `..` 或反斜杠。
+- `icon` 推荐 `128x128` px（最小 `96x96` px，硬上限 `128x128` px）的 Baseline DCT JPEG（非渐进式，建议 `<= 16 KiB`，硬上限 `32 KiB`），采用纯色 `#161B22` 底色、居中扁平图标（留出 >= 20% 安全边距），Launcher 会自动绘制圆角裁剪与边框。
+- 如需后台共存运行，可设置 `"run_mode": "background"`（后台模式无法占用屏幕显示，并共享后台配额）。
+
+## 方式一：在设备上直接打包发布（Lua API）
+
+1. 在 DATA `apps/<id>/` 写好 `launcher.json`、脚本与资源。
+2. 若目标 App 当前正在运行，**必须先停止任务并等待资源释放**（系统会拒绝更新或卸载正在运行的 App）。
+3. 调用 `app.publish(id)` 完成校验并刷新 Launcher 目录：
+
+```lua
+return require("app").publish("light_switch")
+```
+
+卸载运行时 DATA App 使用 `app.remove(id)`（删除 SYSTEM App 会直接返回 `readonly_app`；由 Agent 通过 `lua_exec` 调用 `app.remove` 时需用户审批确认）。
+
+## 方式二：通过 MCP 从外部 IDE 远程开发 App
+
+若已在局域网开启 MCP 开发服务（见 [MCP 互联与远程开发](@lang/guides/mcp-integration)），外部 AI 客户端或 IDE 可完成全套远程开发与真机调试闭环：
+
+1. **获取规范与探测屏幕**：读取 `app.reference({topic = "quickstart"})`（或 `espclaw://app/quickstart`、`spec` / `guide` / `example`），并调用 `lua.probe({topic = "display"})` 检查显示服务是否就绪及当前独占状态（不会点亮或抢占屏幕）。
+2. **上传与校验**：依次调用 `app.begin` → `app.upload`（二进制文件使用 Base64，按解码字节偏移分块）→ `app.files` → `app.validate`。校验会检查清单、入口、图标、配额与全部 Lua 文件语法并返回一个 CRC32 `revision`。
+3. **版本控制安装**：调用 `app.install` 并传入校验返回的 `revision`（更新既有 App 时需同时提供当前已安装包的 `expected_revision` 防并发覆盖）。
+4. **真机调试**：用 `app.start` 启动（与 Launcher 共用原生 App 服务），通过当前会话的 `app.status` / `app.logs` / `app.stop` 调试；使用 `app.discard` 清理工作区，或用 `app.remove` 卸载已停止的 DATA App。
+
+<Aside type="note" title="安装原子性与异常恢复">
+  `app.install` 通过目录备份与重命名提交并在普通错误时自动回滚，但跨两次重命名期间断电不具备硬件事务保证。若因断电遗留 `.<id>.previous` 备份目录，需显式恢复或清理后才能继续安装；若安装成功但旧备份清理失败，会返回 `cleanup_pending = true`。
+</Aside>
+
+## 分享到 Skills Lab
+
+制作完成的 App 可以在设备端「应用商店 → 我的」页面直接提交审核并发布到 [Skills Lab](@lang/guides/skills-lab)。

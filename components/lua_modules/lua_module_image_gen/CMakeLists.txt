@@ -1,0 +1,16 @@
+idf_component_register(
+    SRCS
+        "src/image_gen_settings.c"
+        "src/image_gen_runtime.c"
+        "src/image_gen_http.c"
+        "src/image_gen_providers.c"
+        "src/lua_module_image_gen.c"
+    INCLUDE_DIRS
+        "src"
+    REQUIRES
+        settings
+        claw_lua_runtime
+        claw_utils
+        esp_http_client
+        mbedtls
+)

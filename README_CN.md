@@ -23,17 +23,17 @@
 
   <a href="https://esp-claw.com/zh-cn/">主页</a>
   |
-  <a href="https://esp-claw.com/zh-cn/tutorial/">文档</a>
+  <a href="https://esp-claw.com/zh-cn/get-started/">文档</a>
   |
   <a href="https://esp-claw.com/zh-cn/flash/">在线烧录</a>
   |
-  <a href="https://esp-claw.com/zh-cn/reference-project/build-from-source/">源码编译</a>
+  <a href="https://esp-claw.com/zh-cn/develop/build-from-source/">源码编译</a>
   |
   <a href="./README.md">English</a>
 
 </div>
 
-**ESP-Claw** 是乐鑫推出的面向物联网设备的 **Chat Coding「聊天造物」** 式 AI Agent 框架，以对话定义设备行为，在乐鑫芯片上本地完成感知、决策与执行的完整闭环。ESP-Claw 自 OpenClaw 理念出发，用 C 语言重新实现，轻盈、智能、成长。仅需一块几美元的 ESP32 系列芯片，便可体验 ESP-Claw 的轻灵特性。
+**ESP-Claw** 是乐鑫推出的面向物联网设备的 **Chat Coding「聊天造物」** 式 AI Agent 框架，以对话定义设备行为，在乐鑫芯片上本地完成感知、决策与执行的完整闭环。ESP-Claw 源自 OpenClaw 理念，基于 **Rust Agent Core + ESP-IDF C 原生服务 + 统一 Lua 5.5 运行时** 构建，在低成本 ESP32 系列芯片上兼顾灵活推理与毫秒级本地确定性响应。
 
 <div align="center">
   <img alt="From traditional IoT to Edge Agent" src="./docs/static/from-traditional-iot-to-edge-agent.webp" width="90%" />
@@ -146,9 +146,7 @@ ESP-Claw 目前已适配基于 ESP32-S3、ESP32-P4、ESP32-C5、ESP32-S31 的多
   </a>
 </div>
 
-你也可以在本地编译 ESP-Claw。请参考[本地编译文档](https://esp-claw.com/zh-cn/tutorial/)适配、编译和烧录。未列于上述列表的开发版、ESP32-P4 等芯片还可通过本地编译烧录实现。
-
-我们的[文档](https://esp-claw.com/zh-cn/tutorial/)中有可供参考的使用样例。
+你也可以在本地编译 ESP-Claw，请参考 [从源码编译与烧录](https://esp-claw.com/zh-cn/develop/build-from-source/) 完成板级选择、编译与烧录；完整上手教程、Lua 自动化、Skill/App 开发与架构说明见 [官方文档站](https://esp-claw.com/zh-cn/get-started/)。
 
 ### 支持的平台
 
@@ -174,9 +172,10 @@ ESP-Claw 目前仍处于活跃开发阶段，欢迎向我们提交 Issue 反馈�
 
 [点此查看我们的 TODO List](https://fcn5wbhnyubf.feishu.cn/wiki/SRlgwWUYei4WmykU8uMcUtzTnFf?table=tblWSgzWcyW7jv7B&view=vewaP9B0KX)，为你心仪的 Feature / 关注的 Issue 投票，我们可以更早实现/修复！
 
-## 安全
+## 参与贡献与安全政策
 
-ESP-Claw 目前未纳入 Espressif Bug Bounty Program。我们仍然非常重视负责任的漏洞报告，但本政策不承诺或保证提供任何金钱奖励。
+- **贡献指南**：固件开发、Rust `agent-framework/`、新开发板适配、文档双语检查与 Skills Lab 贡献请见 [CONTRIBUTING.md](./CONTRIBUTING.md)。
+- **安全政策**：详见 [SECURITY.md](./SECURITY.md)。ESP-Claw 目前未纳入 Espressif Bug Bounty Program，但我们非常重视负责任的漏洞报告（本政策不承诺或保证提供任何金钱奖励）。
 
 ## 📷关注我们
 

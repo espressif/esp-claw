@@ -23,7 +23,7 @@ devices:
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight
 
   # -----------------------------------------------------------------------
   # Touch panel (CST816S) — only on the T-Display-S3 Touch variant

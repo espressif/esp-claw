@@ -1,0 +1,19 @@
+{
+  "name": "@esp-claw/architecture",
+  "private": true,
+  "version": "0.1.0",
+  "type": "module",
+  "scripts": {
+    "dev": "likec4 serve --listen 127.0.0.1 --port 5175 --title 'ESP-Claw 架构' --use-dot=false",
+    "validate": "likec4 validate",
+    "build": "likec4 build --output dist --base ./ --use-hash-history --title 'ESP-Claw 架构' --use-dot=false",
+    "preview": "likec4 preview --output dist --base ./ --listen 127.0.0.1"
+  },
+  "devDependencies": {
+    "likec4": "1.60.0"
+  },
+  "engines": {
+    "node": ">=24.0.0 <25"
+  },
+  "packageManager": "pnpm@11.5.0"
+}

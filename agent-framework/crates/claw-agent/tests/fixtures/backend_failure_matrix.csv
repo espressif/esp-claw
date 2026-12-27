@@ -1,0 +1,7 @@
+case,backend,expected_error_contains,expected_http_calls,expected_timer_sleeps
+fs-read-fails-at-construction,fs_read_fail,persistence storage operation failed,0,0
+fs-write-is-deferred-from-tool-override,fs_write_fail,,0,0
+fs-write-is-deferred-from-session-create,fs_write_fail_session_create,,0,0
+http-permanent-error-no-retry,http_permanent,invalid URL,1,0
+http-transient-then-success,http_transient_then_success,,11,1
+http-transient-exhausts-retries,http_transient_exhausts_retries,,12,2

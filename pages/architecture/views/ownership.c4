@@ -1,0 +1,74 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  view ownership {
+    title '参考 · 源码职责目录'
+    description '源码职责汇总：在一张图中按目录展开全部职责域与组件。分组表示源码归属；点击组件可进入对应运行流程，元素信息保留完整源码路径。'
+    order 81
+
+    include esp.foundation with { title 'components/foundation/'; description ''; technology '' }
+    include esp.runtime with { title 'components/runtime/'; description ''; technology '' }
+    include esp.network with { title 'components/network/'; description ''; technology '' }
+    include esp.media with { title 'components/media/'; description ''; technology '' }
+    include esp.ui with { title 'components/ui/'; description ''; technology '' }
+    include esp.main with { title 'application/edge_agent/main/'; description '组合根'; technology '' }
+    include esp.lua_modules with { title 'components/lua_modules/'; description ''; technology '' }
+    include esp.rust with { title 'agent-framework/'; description ''; technology '' }
+    include build_support with { title 'components/build_support/'; description ''; technology '' }
+    include compat with { title 'components/compat/'; description ''; technology '' }
+
+    include esp.foundation.claw_utils with { title '工具与路径'; description 'claw_utils'; technology ''; navigateTo storage }
+    include esp.foundation.settings with { title 'NVS 设置'; description 'settings'; technology ''; navigateTo storage }
+    include esp.foundation.claw_hw_registry with { title '硬件资源登记'; description 'claw_hw_registry'; technology ''; navigateTo lua_execution }
+    include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo runtime }
+    include esp.runtime.agent_host_console with { title 'Agent console'; description 'agent_host'; technology ''; navigateTo runtime }
+    include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description 'claw_lua_runtime'; technology ''; navigateTo lua_execution }
+    include esp.runtime.app_registry with { title 'App registry'; description 'app_registry'; technology ''; navigateTo app_packages }
+    include esp.network.wifi_manager with { title 'Wi-Fi'; description 'wifi_manager'; technology '' }
+    include esp.network.captive_dns with { title '配网 DNS'; description 'captive_dns'; technology '' }
+    include esp.network.http_reuse with { title 'HTTP 复用'; description 'http_reuse'; technology '' }
+    include esp.network.mcp_protocol with { title 'MCP 协议'; description 'mcp_protocol'; technology '' }
+    include esp.network.mcp_mdns with { title 'MCP 发现'; description 'mcp_mdns'; technology '' }
+    include esp.media.audio_hub with { title '音频资源'; description 'audio_hub'; technology '' }
+    include esp.media.audio_playback with { title '音频播放'; description 'audio_playback'; technology '' }
+    include esp.media.display_service with { title '显示服务'; description 'display_service'; technology '' }
+    include esp.media.esp_painter with { title '图形绘制'; description 'esp_painter'; technology '' }
+    include esp.media.canvas2d with { title '2D 矢量渲染'; description 'canvas2d'; technology '' }
+    include esp.ui.claw_console with { title 'REPL 引擎'; description 'claw_console'; technology ''; navigateTo lua_execution }
+    include esp.ui.system_ui with { title 'System UI'; description 'system_ui'; technology ''; navigateTo app_packages }
+    include esp.main.lifecycle with { title '生命周期'; description 'app_runtime'; technology ''; navigateTo lifecycle }
+    include esp.main.lua_modules with { title 'Lua 模块装配'; description 'app_lua_modules'; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.im.host with { title 'IM host'; description ''; technology ''; navigateTo im_ingress }
+    include esp.main.agent_bridge with { title 'Agent 事件桥接'; description ''; technology ''; navigateTo web_im_details }
+    include esp.main.automation_bridge with { title '自动化回调'; description ''; technology ''; navigateTo automation_sources }
+    include esp.main.ui_bridge with { title 'UI 回调'; description ''; technology ''; navigateTo app_packages }
+    include esp.main.cli with { title 'CLI'; description ''; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.agent with { title 'Agent API'; description 'lua_module_agent'; technology ''; navigateTo agent_admission }
+    include esp.lua_modules.im with { title 'IM API 与服务'; description 'lua_module_im'; technology ''; navigateTo message_flow }
+    include esp.lua_modules.router with { title 'Router API 与服务'; description 'lua_module_router'; technology ''; navigateTo automation }
+    include esp.lua_modules.scheduler with { title 'Scheduler'; description 'lua_module_scheduler'; technology ''; navigateTo automation_sources }
+    include esp.lua_modules.system with { title 'System'; description 'lua_module_system'; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.time with { title 'Time / 时间同步'; description 'lua_module_time'; technology ''; navigateTo automation_sources }
+    include esp.lua_modules.skill with { title 'Skill API'; description 'lua_module_skill'; technology ''; navigateTo skill_packages }
+    include esp.lua_modules.app with { title 'App API'; description 'lua_module_app'; technology ''; navigateTo app_packages }
+    include esp.lua_modules.mcp with { title 'MCP 客户端'; description 'lua_module_mcp_client'; technology '' }
+    include esp.lua_modules.mcp_server with { title 'MCP 服务端'; description 'lua_module_mcp_server'; technology '' }
+    include esp.lua_modules.development with { title '开发验证 API'; description 'runtime / agent_test'; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.io with { title 'I/O API'; description 'HTTP / search / storage'; technology ''; navigateTo lua_execution }
+    include esp.lua_modules.hardware with { title '硬件 / 媒体 API'; description '驱动与媒体绑定'; technology ''; navigateTo lua_execution }
+    include esp.rust.cabi with { title 'C ABI'; description 'claw-cabi'; technology ''; navigateTo agent_admission }
+    include esp.rust.core with { title 'Agent 核心'; description 'claw-agent / claw-core / claw-api'; technology ''; navigateTo runtime }
+    include esp.rust.tools with { title '工具'; description 'claw-tool / Lua tools'; technology ''; navigateTo tool_execution }
+    include esp.rust.skills with { title 'Skill registry'; description 'claw-skill'; technology ''; navigateTo skill_packages }
+    include esp.rust.memory with { title '历史与记忆'; description 'claw-memory / claw-persistence'; technology ''; navigateTo storage }
+    include build_support.skill_builder with { title 'skill_builder'; description 'Skill 收集与 SYSTEM 同步'; technology ''; navigateTo build_system }
+    include build_support.lua_module_builder with { title 'lua_module_builder'; description 'Lua 库、资源与文档生成'; technology ''; navigateTo build_system }
+    include compat.esp_video with { title 'esp_video'; description '外部依赖临时覆盖'; technology '' }
+    include compat.fatfs_time with { title 'fatfs_time'; description 'FATFS 时间戳覆盖'; technology '' }
+    exclude * -> *
+    exclude esp
+    style * { size small; shape rectangle }
+    autoLayout TopBottom 40 30
+  }
+}

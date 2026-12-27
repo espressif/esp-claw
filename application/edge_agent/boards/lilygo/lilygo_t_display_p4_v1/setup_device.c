@@ -6,15 +6,16 @@
 
 #include <stdbool.h>
 #include <stdlib.h>
+#include <string.h>
 
 #include "dev_display_lcd.h"
 #include "dev_lcd_touch.h"
 #include "driver/i2c_master.h"
 #include "esp_board_periph.h"
 #include "esp_board_device.h"
+#include "esp_board_manager.h"
 #include "esp_check.h"
 #include "esp_err.h"
-#include "esp_idf_version.h"
 #include "esp_io_expander_tca95xx_16bit.h"
 #include "esp_lcd_hi8561.h"
 #include "esp_lcd_mipi_dsi.h"
@@ -79,11 +80,7 @@ static esp_err_t new_i2c_panel_io(i2c_master_bus_handle_t i2c_bus,
                                   const esp_lcd_panel_io_i2c_config_t *io_config,
                                   esp_lcd_panel_io_handle_t *ret_io)
 {
-#if ESP_IDF_VERSION >= ESP_IDF_VERSION_VAL(6, 0, 0)
     return esp_lcd_new_panel_io_i2c(i2c_bus, io_config, ret_io);
-#else
-    return esp_lcd_new_panel_io_i2c_v2(i2c_bus, io_config, ret_io);
-#endif
 }
 
 static bool s_panel_variant_detected;
@@ -442,10 +439,18 @@ int lilygo_lcd_touch_deinit(void *device_handle)
     return 0;
 }
 
-__attribute__((constructor))
-static void register_lilygo_lcd_touch_ops(void)
+extern esp_board_device_handle_t g_esp_board_device_handles[];
+
+/* Replace the table defaults rather than using set_ops so hardware ownership hooks wrap this driver. */
+esp_err_t esp_board_runtime_pre_init(void)
 {
-    esp_board_device_set_ops(LILYGO_TOUCH_DEVICE_NAME,
-                             lilygo_lcd_touch_init,
-                             lilygo_lcd_touch_deinit);
+    for (esp_board_device_handle_t *handle = g_esp_board_device_handles; handle && handle->name; handle = handle->next) {
+        if (strcmp(handle->name, LILYGO_TOUCH_DEVICE_NAME) == 0) {
+            handle->init = lilygo_lcd_touch_init;
+            handle->deinit = lilygo_lcd_touch_deinit;
+            return ESP_OK;
+        }
+    }
+    ESP_LOGE(TAG, "Device %s not found", LILYGO_TOUCH_DEVICE_NAME);
+    return ESP_ERR_NOT_FOUND;
 }

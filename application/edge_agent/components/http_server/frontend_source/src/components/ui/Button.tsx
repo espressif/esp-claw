@@ -1,4 +1,5 @@
-import { splitProps, type JSX, type ParentComponent } from 'solid-js';
+import type { JSX } from '@solidjs/web';
+import { omit, type ParentComponent } from 'solid-js';
 
 type Variant = 'primary' | 'secondary' | 'ghost' | 'danger-ghost';
 type Size = 'md' | 'sm' | 'xs';
@@ -10,7 +11,7 @@ type ButtonProps = JSX.ButtonHTMLAttributes<HTMLButtonElement> & {
 };
 
 const baseClasses =
-  'inline-flex items-center justify-center gap-1.5 font-medium font-sans whitespace-nowrap rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed disabled:opacity-50';
+  'ui-button inline-flex items-center justify-center gap-1.5 font-medium font-sans whitespace-nowrap rounded-[var(--radius-sm)] transition disabled:cursor-not-allowed disabled:opacity-50';
 
 const variantClasses: Record<Variant, string> = {
   primary:
@@ -30,24 +31,24 @@ const sizeClasses: Record<Size, string> = {
 };
 
 export const Button: ParentComponent<ButtonProps> = (props) => {
-  const [local, rest] = splitProps(props, ['variant', 'size', 'active', 'class', 'children']);
+  const rest = omit(props, 'variant', 'size', 'active', 'class', 'children');
   return (
     <button
       type={rest.type ?? 'button'}
       {...rest}
       class={[
         baseClasses,
-        variantClasses[local.variant ?? 'secondary'],
-        sizeClasses[local.size ?? 'md'],
-        local.active
+        variantClasses[props.variant ?? 'secondary'],
+        sizeClasses[props.size ?? 'md'],
+        props.active
           ? 'ring-1 ring-[var(--color-accent-soft)] text-[var(--color-text-primary)]'
           : '',
-        local.class ?? '',
+        props.class ?? '',
       ]
         .filter(Boolean)
         .join(' ')}
     >
-      {local.children}
+      {props.children}
     </button>
   );
 };

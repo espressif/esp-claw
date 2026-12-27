@@ -1,0 +1,50 @@
+---
+title: 人设、记忆与会话
+description: 定制 Agent 人设档案（soul/identity/user）、使用长期记忆与管理多会话上下文。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+ESP-Claw 的记忆系统运行在设备本地，由**对话记录（Transcript）**、**档案文件（Profile）**与**结构化长期记忆（Long-term Memory）**三部分组成，三者职责各自独立。
+
+## 档案文件（定制人设与背景）
+
+档案文件保存在可写 DATA 根目录下的 `agent/profile/`，Agent 在**每一轮对话都会重新读取**。可以通过 [Web 控制台](@lang/guides/web-console) 的「记忆管理」页面直接编辑，单文件上限 **8192 字节**，保存后下一轮对话即生效。
+
+| 文件 | 用途 | 推荐填写内容 |
+| --- | --- | --- |
+| `user.md` | 用户事实与偏好 | 你的称呼、常用语言、生活习惯、设备所在位置 |
+| `soul.md` | 助手语气与行为准则 | 回答风格（简洁/幽默/专业）、主动提示边界、安全原则 |
+| `identity.md` | 助手身份与角色 | 设备名称、承担角色（如桌面管家、实验室传感器助手） |
+
+若 `agent/profile/` 下某个档案缺失，系统启动时会自动从只读 `/system/.recovery/agent/profile/` 补齐默认模板（不会覆盖已有文件）。
+
+## 长期记忆
+
+当你对 ESP-Claw 说“记住我在 GPIO4 接了灯带”或“记住我喜欢简洁回复”时，Agent 会通过记忆工具将关键事实提取并写入结构化长期记忆：
+
+- **全局记忆**：位于 DATA `agent/long_term/g/memory_records.jsonl`
+- **分 Agent 类型记忆**：位于 DATA `agent/long_term/a/<kind>/memory_records.jsonl`
+
+<Aside type="caution" title="请勿手动修改运行中的 JSONL 日志">
+  长期记忆日志由 Rust 记忆引擎管理并在内存中维护索引。运行期间直接用文件管理器修改 `.jsonl` 不会生效，请在 Web 控制台的「记忆管理」页面查看，或通过对话让 Agent 增删改记忆。
+</Aside>
+
+## 多会话隔离与 `/session` 命令
+
+不同项目或场景可以使用独立会话（Session）隔离上下文；各会话的聊天历史独立，而个人档案与长期记忆仍全局共享。
+
+在 IM 聊天中支持以下命令：
+
+| 命令 | 说明 |
+| --- | --- |
+| `/session` | 查看当前渠道的会话列表与选中状态 |
+| `/session new` | 创建并切换到新会话（清空当前短期上下文） |
+| `/session switch <id>` | 切换到指定数字 ID 的历史会话 |
+| `/session delete <id>` | 删除指定会话（正在运行中的会话不可删除） |
+
+在 Web 控制台的「在线聊天」页面也可以通过界面按钮直接新建、重命名、筛选或删除会话。
+
+## 备份建议
+
+升级固件或调整分区表前，建议备份完整的 DATA 目录与 NVS 分区以保留全部对话记录、档案与长期记忆，详见 [固件升级、备份与迁移](@lang/guides/upgrade-and-backup)。

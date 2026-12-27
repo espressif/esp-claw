@@ -1,0 +1,44 @@
+---
+title: Firmware Applications
+description: Compare the edge_agent full AI agent firmware and the standalone mcp_server_point MCP node application.
+---
+
+import LinkToSource from '@/components/LinkToSource.astro';
+
+The `application/` directory contains two ESP-IDF firmware applications built from shared components for different deployment roles:
+
+| Application | Directory | Role & Included Subsystems |
+| --- | --- | --- |
+| **`edge_agent`** (Main firmware) | <LinkToSource relativePath="application/edge_agent/" /> | Full edge AI agent: Rust Agent Core, Web Console, IM Gateways, Event Router, Scheduler, System UI, Skill/App registries, and full hardware Lua modules |
+| **`mcp_server_point`** (Lightweight MCP node) | <LinkToSource relativePath="application/mcp_server_point/" /> | Network-only MCP server: no Agent, IM, Scheduler, or System UI—exposes 6 explicit MCP exports to run packaged Lua scripts |
+
+## `mcp_server_point` Architecture & Exports
+
+`mcp_server_point` composes its objects directly in <LinkToSource relativePath="application/mcp_server_point/main/main.c" />: a Lua runtime with `thread`, `json`, `storage`, `runtime`, and `mcp_server`, plus mDNS discovery and the native MCP service. It initializes no board peripherals automatically.
+
+It registers six application-specific MCP exports (all properties are strings, `args` carries JSON text, and relative paths resolve under DATA `scripts/`):
+
+| Export | String Properties |
+| --- | --- |
+| `lua.run_script` | `path`, `args`, `timeout_ms` |
+| `lua.run_script_async` | `path`, `args`, `timeout_ms`, `name`, `exclusive`, `replace` |
+| `lua.list_async_jobs` | `status` |
+| `lua.get_async_job` | `job_id` or `name` |
+| `lua.stop_async_job` | `job_id` or `name`, `wait_ms` |
+| `lua.stop_all_async_jobs` | `exclusive`, `wait_ms` |
+
+- Async jobs inherit the request deadline up to **120 seconds** (`timeout_ms = "0"` cannot extend the parent deadline); async success indicates acceptance only, and stop requests are cooperative.
+- Uses the same read-only `/system` and writable DATA partitioning—mount failure never auto-formats DATA, so back up DATA and NVS before partition changes.
+
+## Building `mcp_server_point`
+
+Reuse board definitions from `edge_agent/boards/`:
+
+```bash
+. "$IDF_PATH/export.sh"
+cd application/mcp_server_point
+idf.py bmgr -c ../edge_agent/boards -b esp32_S3_DevKitC_1
+idf.py build
+```
+
+Use `idf.py menuconfig` to configure Wi‑Fi, MCP transport, and optional Lua modules.

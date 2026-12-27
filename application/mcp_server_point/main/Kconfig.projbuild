@@ -35,15 +35,6 @@ menu "Default Wi-Fi Settings"
         help
             Maximum number of concurrent stations on the provisioning AP.
 
-    config APP_WIFI_MAX_RETRY
-        int "STA max retries before AP fallback"
-        range 1 20
-        default 5
-        help
-            After this many consecutive STA connection failures the device
-            falls back to pure AP mode and waits for the user to provision
-            new credentials.
-
 endmenu
 
 endmenu

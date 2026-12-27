@@ -1,0 +1,12 @@
+menu "Wi-Fi test"
+
+    # wifi_settings.def takes its station defaults from these application options.
+    config APP_WIFI_SSID
+        string "Default station SSID"
+        default ""
+
+    config APP_WIFI_PASSWORD
+        string "Default station password"
+        default ""
+
+endmenu

@@ -1,0 +1,78 @@
+---
+title: 串口 Console 命令
+description: edge_agent 串口交互 REPL 的会话、问答、Lua、文件读写、Skill、Router 与硬件资源命令参考。
+---
+
+import { Aside } from '@astrojs/starlight/components';
+
+通过 USB 连接开发板，使用 `idf.py monitor`、`minicom` 或 [在线烧录工具](@lang/flash) 自带的 Console 进入 `edge_agent` 交互提示符（默认 `app> `）。
+
+<Aside type="tip" title="能看到日志但无法输入命令？">
+  - 若板子同时带有 UART 与 USB-Serial-JTAG 接口，请切换至另一个接口重试。
+  - 单 USB 口设备可选用带有 `Serial JTAG` 字样的固件，或在 [从源码编译与烧录](@lang/develop/build-from-source) 中修改 `Channel for console output`。
+</Aside>
+
+## 会话与 LLM 对话
+
+| 命令 | 说明 |
+| --- | --- |
+| `session new` | 创建并切换到新的控制台临时会话（重启不保留） |
+| `session <id>` | 切换到本控制台创建的数字 ID 会话（自动关闭旧事件流） |
+| `session` | 查看当前控制台会话 |
+| `ask <文本>` | 向当前会话发起对话；触发审批暂停时使用 `respond <answer>` 回复 |
+| `ask_once <文本>` | 创建独立单轮会话问答并在完成后自动关闭删除（遇审批会直接取消） |
+
+最多保留 **32 个**控制台会话，事件副本上限 16 项 / 128 KiB，默认完整输出上限 32 KiB（若无有效 LLM 配置，`ask` 会报错；详见 [配置项参考](@lang/reference/configuration)）。
+
+## Lua 任务命令
+
+```sh
+lua exec 'return {ok=true}'
+lua run <absolute_path> '{}'
+lua jobs
+lua jobs <id_or_name>
+lua tail <id> 0 4096
+lua stop <id> 1000
+```
+
+- `lua exec` 最多等待 10 秒，超时保留任务凭据供 `lua jobs` 查询。
+- `lua run` 立即返回任务 ID（路径需为绝对路径，参数为 JSON 文本）；`lua stop` 为协作式取消，不会强杀任务。
+
+## 串口文本文件读写（`file write` / `file read`）
+
+```sh
+file write debug/demo.lua
+file read debug/demo.lua
+```
+
+- 执行 `file write <path>`（相对路径以 DATA 根为基准，自动建父目录）出现提示后直接粘贴文本，按 **Ctrl-D**（`0x04`）保存，**Ctrl-C** 放弃；不回显、不需要引号转义。
+- 写入使用 256 字节流式缓冲并统一换行符为 LF（不受 512 字节命令行长度限制）；终端建议关闭本地回显并开启 1 ms/字节粘贴延时防串口队列溢出。
+- 写入失败或断电可能遗留 `.cli-tmp` / `.cli-bak` 文件，再次覆盖前须检查清理。`file read` 原样输出内容（无行号与末尾补换行）。
+
+## Skill 与自动化（`skill` / `router`）
+
+| 命令 | 说明 |
+| --- | --- |
+| `skill` / `skill --reload` | 列出当前共享 Skill 目录 / 重新扫描 DATA 与 SYSTEM Skill |
+| `router --reload` | 重载 `router_rules.json`（JSON 非法时拒绝并保留旧规则） |
+| `router --rules` | 输出当前生效的规则列表 |
+| `router --last` | 查看最近一次事件执行状态 |
+| `router --emit-message` / `router --emit-trigger` | 注入最小消息或触发事件用于验证规则 |
+
+旧命令 `auto_reload`、`auto_rules`、`auto_rule`、`auto_last`、`auto_add_rule`、`auto_update_rule`、`auto_delete_rule`、`auto_emit_message`、`auto_emit_trigger` 也已直接接入原生 Router 对象，规则 JSON 不再受 4 KiB 缓冲区截断限制。
+
+## 硬件资源检查（`hwmap`）
+
+```sh
+hwmap
+hwmap query gpio:1
+hwmap query bus:i2c0
+hwmap query device:display_lcd
+```
+
+- `EXCLUSIVE` 最多允许 1 个凭证，`SHARED` 允许多个；`USERS` 为当前使用数，`CLAIM` 为凭证号，空闲显示 `(free)`。
+- 注意：Flash、PSRAM 与串口本身不在硬件注册表保护范围内。
+
+## Wi‑Fi 与其他命令
+
+根据编译配置还可注册 `wifi`（`wifi --status`、`wifi --scan`、`wifi --set --ssid ... --password ...`）与 `scheduler` 等命令；在 Console 中输入 `help` 可列出当前固件全部可用命令。

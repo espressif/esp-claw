@@ -1,0 +1,536 @@
+---
+import { GitBranch, Tag, ChevronDown } from "@lucide/astro";
+import type { Lang } from "@/site/locales";
+import { getChromeStrings } from "@/site/chrome-i18n";
+import {
+  CURRENT_DOC_REF,
+  CURRENT_DOC_REF_TYPE,
+  VERSIONS_MANIFEST_URL,
+  mergeAndGroupVersions,
+} from "@/site/versions";
+
+interface Props {
+  lang: Lang;
+  variant: "site" | "site-mobile" | "starlight" | "starlight-mobile";
+}
+
+const { lang, variant } = Astro.props;
+const chrome = getChromeStrings(lang);
+const initialGrouped = mergeAndGroupVersions(
+  [],
+  CURRENT_DOC_REF,
+  CURRENT_DOC_REF_TYPE,
+  "",
+);
+const isMobileAccordion = variant === "site-mobile";
+---
+
+<details
+  class:list={["version-switcher", `version-switcher--${variant}`]}
+  data-version-switcher
+  data-variant={variant}
+  data-current-ref={CURRENT_DOC_REF}
+  data-current-type={CURRENT_DOC_REF_TYPE}
+  data-versions-url={VERSIONS_MANIFEST_URL}
+  data-label-tags={chrome.versionGroupTags}
+  data-label-branches={chrome.versionGroupBranches}
+  data-label-current={chrome.versionCurrent}
+>
+  <summary aria-label={chrome.versionSwitcherLabel}>
+    <span class="vs-summary-left">
+      {
+        CURRENT_DOC_REF_TYPE === "tag" ? (
+          <Tag class="vs-icon" />
+        ) : (
+          <GitBranch class="vs-icon" />
+        )
+      }
+      <span class="vs-ref-text" title={CURRENT_DOC_REF}>{CURRENT_DOC_REF}</span>
+    </span>
+    <ChevronDown class="vs-chevron" />
+  </summary>
+  <div
+    class:list={[
+      "vs-menu",
+      { "vs-menu--accordion": isMobileAccordion, "vs-menu--upward": variant === "starlight-mobile" },
+    ]}
+    data-vs-menu
+  >
+    {
+      initialGrouped.master && (
+        <ul class="vs-list" role="list">
+          <li>
+            <a href="./" class="vs-item is-current" aria-current="page">
+              <span class="vs-item-label">{initialGrouped.master.ref}</span>
+              <span class="vs-check" aria-hidden="true">✓</span>
+            </a>
+          </li>
+        </ul>
+      )
+    }
+    {
+      initialGrouped.tags.length > 0 && (
+        <div class="vs-group">
+          <div class="vs-group-label">{chrome.versionGroupTags}</div>
+          <ul class="vs-list" role="list">
+            {initialGrouped.tags.map((entry) => (
+              <li>
+                <a href="./" class="vs-item is-current" aria-current="page">
+                  <span class="vs-item-label">{entry.ref}</span>
+                  <span class="vs-check" aria-hidden="true">✓</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )
+    }
+    {
+      initialGrouped.branches.length > 0 && (
+        <div class="vs-group">
+          <div class="vs-group-label">{chrome.versionGroupBranches}</div>
+          <ul class="vs-list" role="list">
+            {initialGrouped.branches.map((entry) => (
+              <li>
+                <a href="./" class="vs-item is-current" aria-current="page">
+                  <span class="vs-item-label">{entry.ref}</span>
+                  <span class="vs-check" aria-hidden="true">✓</span>
+                </a>
+              </li>
+            ))}
+          </ul>
+        </div>
+      )
+    }
+  </div>
+</details>
+
+<script>
+  import {
+    buildVersionTargetHref,
+    fetchVersionList,
+    mergeAndGroupVersions,
+    type DocRefType,
+    type MergedVersionEntry,
+  } from "@/site/versions";
+
+  function createVersionItem(entry: MergedVersionEntry): HTMLLIElement {
+    const li = document.createElement("li");
+    const link = document.createElement("a");
+    link.className = entry.isCurrent ? "vs-item is-current" : "vs-item";
+    link.href = entry.isCurrent
+      ? window.location.href
+      : buildVersionTargetHref(entry, window.location);
+
+    if (entry.isCurrent) {
+      link.setAttribute("aria-current", "page");
+    }
+
+    const label = document.createElement("span");
+    label.className = "vs-item-label";
+    label.textContent = entry.ref;
+    label.title = entry.ref;
+    link.appendChild(label);
+
+    if (entry.isCurrent) {
+      const check = document.createElement("span");
+      check.className = "vs-check";
+      check.setAttribute("aria-hidden", "true");
+      check.textContent = "✓";
+      link.appendChild(check);
+    }
+
+    li.appendChild(link);
+    return li;
+  }
+
+  function renderVersionMenu(
+    menuEl: HTMLElement,
+    grouped: ReturnType<typeof mergeAndGroupVersions>,
+    tagsLabel: string,
+    branchesLabel: string,
+  ): void {
+    const fragment = document.createDocumentFragment();
+    const hasSubGroups = grouped.tags.length > 0 || grouped.branches.length > 0;
+
+    if (grouped.master) {
+      const masterList = document.createElement("ul");
+      masterList.className = "vs-list";
+      masterList.setAttribute("role", "list");
+      masterList.appendChild(createVersionItem(grouped.master));
+      fragment.appendChild(masterList);
+
+      if (hasSubGroups) {
+        const divider = document.createElement("div");
+        divider.className = "vs-divider";
+        divider.setAttribute("aria-hidden", "true");
+        fragment.appendChild(divider);
+      }
+    }
+
+    if (grouped.tags.length > 0) {
+      const group = document.createElement("div");
+      group.className = "vs-group";
+
+      const heading = document.createElement("div");
+      heading.className = "vs-group-label";
+      heading.textContent = tagsLabel;
+      group.appendChild(heading);
+
+      const list = document.createElement("ul");
+      list.className = "vs-list";
+      list.setAttribute("role", "list");
+      for (const entry of grouped.tags) {
+        list.appendChild(createVersionItem(entry));
+      }
+      group.appendChild(list);
+      fragment.appendChild(group);
+    }
+
+    if (grouped.branches.length > 0) {
+      if (grouped.tags.length > 0) {
+        const divider = document.createElement("div");
+        divider.className = "vs-divider";
+        divider.setAttribute("aria-hidden", "true");
+        fragment.appendChild(divider);
+      }
+
+      const group = document.createElement("div");
+      group.className = "vs-group";
+
+      const heading = document.createElement("div");
+      heading.className = "vs-group-label";
+      heading.textContent = branchesLabel;
+      group.appendChild(heading);
+
+      const list = document.createElement("ul");
+      list.className = "vs-list";
+      list.setAttribute("role", "list");
+      for (const entry of grouped.branches) {
+        list.appendChild(createVersionItem(entry));
+      }
+      group.appendChild(list);
+      fragment.appendChild(group);
+    }
+
+    menuEl.replaceChildren(fragment);
+  }
+
+  async function initVersionSwitchers(): Promise<void> {
+    const switchers = Array.from(
+      document.querySelectorAll<HTMLDetailsElement>("[data-version-switcher]"),
+    );
+    if (switchers.length === 0) return;
+
+    const first = switchers[0];
+    const manifestUrl = first.dataset.versionsUrl ?? "";
+    const remoteEntries = await fetchVersionList(manifestUrl);
+
+    for (const switcher of switchers) {
+      const menuEl = switcher.querySelector<HTMLElement>("[data-vs-menu]");
+      if (!menuEl) continue;
+
+      const currentRef = switcher.dataset.currentRef ?? "master";
+      const currentType: DocRefType = switcher.dataset.currentType === "tag" ? "tag" : "branch";
+      const tagsLabel = switcher.dataset.labelTags ?? "Tags";
+      const branchesLabel = switcher.dataset.labelBranches ?? "Branches";
+
+      const grouped = mergeAndGroupVersions(
+        remoteEntries,
+        currentRef,
+        currentType,
+        window.location.origin,
+      );
+      renderVersionMenu(menuEl, grouped, tagsLabel, branchesLabel);
+    }
+
+    if (!(window as unknown as { __versionSwitcherEventsBound?: boolean }).__versionSwitcherEventsBound) {
+      (window as unknown as { __versionSwitcherEventsBound?: boolean }).__versionSwitcherEventsBound = true;
+
+      document.addEventListener("click", (event) => {
+        const target = event.target;
+        if (!(target instanceof Element)) return;
+
+        document.querySelectorAll<HTMLDetailsElement>("[data-version-switcher][open]").forEach((el) => {
+          if (!el.contains(target)) {
+            el.removeAttribute("open");
+          }
+        });
+      });
+
+      document.addEventListener("keydown", (event) => {
+        if (event.key !== "Escape") return;
+        document.querySelectorAll<HTMLDetailsElement>("[data-version-switcher][open]").forEach((el) => {
+          el.removeAttribute("open");
+        });
+      });
+    }
+  }
+
+  void initVersionSwitchers();
+</script>
+
+<style>
+  .version-switcher {
+    position: relative;
+  }
+
+  .version-switcher > summary {
+    list-style: none;
+    cursor: pointer;
+    user-select: none;
+  }
+
+  .version-switcher > summary::-webkit-details-marker {
+    display: none;
+  }
+
+  .vs-summary-left {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    min-width: 0;
+  }
+
+  .vs-icon {
+    width: 0.9rem;
+    height: 0.9rem;
+    flex-shrink: 0;
+  }
+
+  .vs-ref-text {
+    max-width: 10.5rem;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-family: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
+  }
+
+  .vs-chevron {
+    width: 0.85rem;
+    height: 0.85rem;
+    flex-shrink: 0;
+    opacity: 0.75;
+    transition: transform 0.15s ease;
+  }
+
+  .version-switcher[open] > summary .vs-chevron {
+    transform: rotate(180deg);
+  }
+
+  /* ── SiteShell Desktop Variant ── */
+  .version-switcher--site > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8rem;
+    color: var(--text-secondary);
+    padding: 0.3rem 0.55rem;
+    border-radius: var(--radius-sm);
+    border: 1px solid var(--border);
+    background: transparent;
+    transition:
+      background 0.15s,
+      border-color 0.15s,
+      color 0.15s;
+  }
+
+  .version-switcher--site > summary:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.04);
+    border-color: rgba(255, 255, 255, 0.12);
+  }
+
+  .version-switcher--site .vs-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 13rem;
+    max-width: 18rem;
+    max-height: 20rem;
+    overflow-y: auto;
+    padding: 0.35rem 0;
+    background: var(--bg-card);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-md);
+    box-shadow: 0 12px 40px rgba(0, 0, 0, 0.45);
+    z-index: 200;
+  }
+
+  /* ── SiteShell Mobile Accordion Variant ── */
+  .version-switcher--site-mobile {
+    margin: 0;
+  }
+
+  .version-switcher--site-mobile > summary {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.5rem;
+    min-height: 2.75rem;
+    padding: 0 0.9rem;
+    color: var(--text-secondary);
+    font-size: 0.875rem;
+    border-radius: var(--radius-sm);
+    transition:
+      color 0.15s,
+      background 0.15s;
+  }
+
+  .version-switcher--site-mobile > summary:hover {
+    color: var(--text-primary);
+    background: rgba(255, 255, 255, 0.05);
+  }
+
+  .version-switcher--site-mobile .vs-menu--accordion {
+    max-height: 15rem;
+    overflow-y: auto;
+    margin: 0.25rem 0 0.35rem;
+    padding: 0.35rem 0.5rem;
+    border-left: 1px solid var(--border);
+    margin-left: 0.9rem;
+  }
+
+  /* ── Starlight Desktop & Mobile Variants ── */
+  .version-switcher--starlight > summary,
+  .version-switcher--starlight-mobile > summary {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    font-size: 0.8125rem;
+    line-height: 1.25;
+    color: var(--sl-color-gray-2);
+    padding: 0.35rem 0.6rem;
+    border-radius: 0.375rem;
+    border: 1px solid var(--sl-color-hairline-light);
+    background: transparent;
+    transition:
+      background 0.15s ease,
+      border-color 0.15s ease,
+      color 0.15s ease;
+  }
+
+  .version-switcher--starlight > summary:hover,
+  .version-switcher--starlight-mobile > summary:hover {
+    color: var(--sl-color-white);
+    background: var(--sl-color-gray-6);
+    border-color: var(--sl-color-gray-4);
+  }
+
+  .version-switcher--starlight .vs-menu,
+  .version-switcher--starlight-mobile .vs-menu {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    min-width: 13.5rem;
+    max-width: 18rem;
+    max-height: min(22rem, 65vh);
+    overflow-y: auto;
+    padding: 0.35rem 0;
+    background: var(--sl-color-bg-nav);
+    border: 1px solid var(--sl-color-hairline-light);
+    border-radius: 0.5rem;
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.28);
+    z-index: 200;
+  }
+
+  .version-switcher--starlight-mobile .vs-menu--upward {
+    top: auto;
+    bottom: calc(100% + 6px);
+    right: auto;
+    left: 0;
+    max-height: 50vh;
+  }
+
+  /* ── Shared Menu Internals (via :global because JS creates elements dynamically) ── */
+  .vs-menu :global(.vs-list) {
+    list-style: none;
+    margin: 0;
+    padding: 0;
+  }
+
+  .vs-menu :global(.vs-divider) {
+    height: 1px;
+    margin: 0.3rem 0.65rem;
+    background: var(--border, var(--sl-color-hairline-light));
+  }
+
+  .version-switcher--starlight .vs-menu :global(.vs-divider),
+  .version-switcher--starlight-mobile .vs-menu :global(.vs-divider) {
+    background: var(--sl-color-hairline-light);
+  }
+
+  .vs-menu :global(.vs-group-label) {
+    padding: 0.35rem 0.85rem 0.2rem;
+    font-size: 0.68rem;
+    font-weight: 700;
+    text-transform: uppercase;
+    letter-spacing: 0.08em;
+    color: var(--text-muted, var(--sl-color-gray-3));
+  }
+
+  .version-switcher--starlight .vs-menu :global(.vs-group-label),
+  .version-switcher--starlight-mobile .vs-menu :global(.vs-group-label) {
+    color: var(--sl-color-gray-3);
+  }
+
+  .vs-menu :global(.vs-item) {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 0.6rem;
+    padding: 0.42rem 0.85rem;
+    font-size: 0.82rem;
+    font-family: "IBM Plex Mono", "JetBrains Mono", ui-monospace, monospace;
+    color: var(--text-secondary, var(--sl-color-gray-2));
+    text-decoration: none;
+    transition:
+      background 0.12s ease,
+      color 0.12s ease;
+  }
+
+  .version-switcher--starlight .vs-menu :global(.vs-item),
+  .version-switcher--starlight-mobile .vs-menu :global(.vs-item) {
+    color: var(--sl-color-gray-2);
+  }
+
+  .vs-menu :global(.vs-item:hover) {
+    background: rgba(255, 255, 255, 0.06);
+    color: var(--text-primary, var(--sl-color-white));
+  }
+
+  .version-switcher--starlight .vs-menu :global(.vs-item:hover),
+  .version-switcher--starlight-mobile .vs-menu :global(.vs-item:hover) {
+    background: var(--sl-color-gray-6);
+    color: var(--sl-color-white);
+  }
+
+  .vs-menu :global(.vs-item.is-current) {
+    color: var(--accent-soft, var(--sl-color-text-accent));
+    font-weight: 600;
+  }
+
+  .version-switcher--starlight .vs-menu :global(.vs-item.is-current),
+  .version-switcher--starlight-mobile .vs-menu :global(.vs-item.is-current) {
+    color: var(--sl-color-text-accent);
+  }
+
+  .vs-menu :global(.vs-item-label) {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .vs-menu :global(.vs-check) {
+    flex-shrink: 0;
+    font-size: 0.78rem;
+  }
+
+  /* Prevent SiteShell mobile drawer rule `.mobile-nav-panel a` from bloating menu item heights */
+  .version-switcher--site-mobile .vs-menu :global(.vs-item) {
+    min-height: auto;
+    padding: 0.4rem 0.65rem;
+    border-radius: var(--radius-sm);
+  }
+</style>

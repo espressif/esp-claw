@@ -1,0 +1,117 @@
+{
+  "generated_at": "2026-11-18T02:58:31.610056+00:00",
+  "board": "esp_mosaico",
+  "chip": "esp32s31",
+  "prior_measured_report": "tools/mcp_device/reports/esp_mosaico_2026-11-17.json",
+  "static": {
+    "before": {
+      "application_elf_sha256": "a323792eaa1008462dd2a8013f12cc0350cc9cca43d8474e277b436ca34902ef",
+      "application_bin_bytes": 5025440,
+      "internal_static_bytes": 52096,
+      "sections": {
+        ".dram0.data": 31136,
+        ".dram0.bss": 20960,
+        ".ext_ram.bss": 40928
+      }
+    },
+    "after": {
+      "application_elf_sha256": "9e88bc0b4df69f471f2551a16edf5af960f9a3d84c6a95a3ee5a58847d6675dc",
+      "application_bin_bytes": 5025440,
+      "internal_static_bytes": 51696,
+      "sections": {
+        ".dram0.data": 31136,
+        ".dram0.bss": 20560,
+        ".ext_ram.bss": 41328
+      }
+    },
+    "disabled_baseline_internal_bytes": 51128,
+    "internal_bytes_recovered": 400,
+    "remaining_increment_vs_disabled_bytes": 568,
+    "external_bss_bytes_added": 400
+  },
+  "configuration": {
+    "APP_CLAW_MCP_SERVER": true,
+    "APP_CLAW_MCP_DEVELOPMENT": true,
+    "APP_CLAW_MCP_STACK_PSRAM": true,
+    "SPIRAM": true,
+    "FREERTOS_TASK_CREATE_ALLOW_EXT_MEM": true,
+    "SPI_FLASH_AUTO_SUSPEND": true,
+    "MDNS_TASK_CREATE_FROM_SPIRAM": true,
+    "MDNS_MEMORY_ALLOC_SPIRAM": true
+  },
+  "stack_policy": {
+    "bytes": 12288,
+    "before": "MALLOC_CAP_INTERNAL | MALLOC_CAP_8BIT",
+    "after": "MALLOC_CAP_SPIRAM | MALLOC_CAP_8BIT",
+    "allocation_failure": "listener startup fails; no internal fallback",
+    "task_control_block": "internal"
+  },
+  "idle_internal_projection": {
+    "status": "estimate_only_not_measured",
+    "prior_measured_increment_including_static_bytes": 14904,
+    "configured_stack_bytes_moved": 12288,
+    "linked_static_bytes_moved": 400,
+    "expected_recovered_bytes": 12688,
+    "expected_remaining_increment_including_static_bytes": 2216,
+    "assumptions": [
+      "Same firmware service state, network state and heap allocator overhead as the previous measurement.",
+      "Moves static storage between heaps; the static saving must not be added again to a measured free-internal difference.",
+      "Kernel task control blocks, synchronization and part of network control state remain internal."
+    ]
+  },
+  "verification": {
+    "native_asan_ubsan": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_psram/esp-claw-mcp-psram-host-tests.log",
+      "sha256": "e12ce0032ecd2d66705379949ac5c7b3fa73bb275504ac8b4b76e1029a9226e1"
+    },
+    "firmware_and_update_bundle": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_psram/esp-claw-mcp-psram-build.log",
+      "sha256": "2f778c278530ff4ca0346b49015103c6f006a59db2ac318a3a78fd0271d09620"
+    },
+    "board_layout_and_psram_linkage": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_psram/esp-claw-mcp-psram-board-check.log",
+      "sha256": "8a0333414ee7eda12cac21a7d66fcfd25e1b7432c5ff894fbe957b99602b0dba"
+    },
+    "documentation_alignment": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_psram/esp-claw-mcp-psram-doc-lines.log",
+      "sha256": "5ec97eef1ad1022a08078a259288e61941cc9134841c6d84ba44086f7430696a"
+    },
+    "documentation_build": {
+      "status": "passed",
+      "log": "application/edge_agent/build_mosaico_memory/mcp_validation_psram/esp-claw-mcp-psram-docs-build.log",
+      "sha256": "e45004a36ed99cbf9862dbab34f0951e4d178377096c91c544b797c157398eb0"
+    }
+  },
+  "hardware_validation": {
+    "status": "pending_device_release",
+    "device_id": "4553502d4952495301001c2904d0927e",
+    "reason": "Gateway rejected takeover because another project has an active iris run client. No forced takeover, process termination or flashing performed.",
+    "owner_project": "/home/lishenhang/esp/idf-gitlab/02_esp-rep/esp-mosaico-workspace/esp-mosaico-lobster/projects/lobster_animation",
+    "active_clients": [
+      {
+        "client_id": "4a1fdfd6-61f2-4abf-a2c1-153df6629121",
+        "kind": "run",
+        "command": "iris run",
+        "pid": 1090096,
+        "connected_ns": 1794970126994457514,
+        "last_seen_ns": 1794970612265776809
+      }
+    ],
+    "owner_snapshot": "application/edge_agent/build_mosaico_memory/mcp_validation_psram/device-owner.json",
+    "after_firmware_free_internal_bytes": null,
+    "after_firmware_free_psram_bytes": null,
+    "after_firmware_functional_tests": null
+  },
+  "reproduction": [
+    "Export /home/lishenhang/esp/esp-idf-mosaico-0dbf385/export.sh; run commands from application/edge_agent.",
+    "idf.py -B build_mosaico_memory bmgr -c ./boards -b esp_mosaico",
+    "idf.py -B build_mosaico_memory build system-update-bundle",
+    "python3 boards/espressif/esp_mosaico/mosaico.py check-build build_mosaico_memory",
+    "python3 components/lua_modules/lua_module_mcp_server/test_host/native/run_tests.py (from repository root)",
+    "After device release: install the generated bundle, verify firmware ELF hash, run tools/mcp_device/verify.py, and measure idle/polling with tools/mcp_device/measure.py."
+  ]
+}

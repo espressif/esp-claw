@@ -1,0 +1,14 @@
+menu "Device configuration HTTP server"
+    config APP_HTTP_TASK_STACK
+        int "HTTP task stack bytes"
+        range 8192 16384
+        default 12288
+    config APP_HTTP_MAX_CLIENTS
+        int "Maximum simultaneous HTTP clients"
+        range 4 12
+        default 6
+    config APP_HTTP_WS_CLIENTS
+        int "Maximum Web IM WebSocket clients"
+        range 1 APP_HTTP_MAX_CLIENTS
+        default 2
+endmenu

@@ -1,0 +1,4 @@
+// Component-owned fields: name, capacity, default, type, flags, choices, range.
+SETTINGS_FIELD(feishu_app_id, CLAW_IM_FEISHU_APP_ID_BYTES, "", SETTINGS_TEXT, 0, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(feishu_app_secret, CLAW_IM_FEISHU_SECRET_BYTES, "", SETTINGS_TEXT, SETTINGS_SECRET, NULL, 0, UINT32_MAX)
+SETTINGS_FIELD(feishu_enabled, 8, "true", SETTINGS_BOOL, 0, NULL, 0, UINT32_MAX)

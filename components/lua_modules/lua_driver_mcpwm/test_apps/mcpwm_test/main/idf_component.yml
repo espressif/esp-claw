@@ -1,0 +1,7 @@
+dependencies:
+  lua_driver_mcpwm:
+    path: ../../..
+  lua_module_time:
+    path: ../../../../lua_module_time
+  lua_driver_pcnt:
+    path: ../../../../lua_driver_pcnt

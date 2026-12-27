@@ -5,265 +5,120 @@
  */
 #include "lua_image_resize.h"
 
-#include <stdint.h>
-#include <stdlib.h>
-#include <string.h>
+#include "lua_image_convert.h"
 
-#include "esp_heap_caps.h"
-#include "esp_log.h"
-#include "lua_image_ppa.h"
+#define WEIGHT_ONE (1U << 16)
+#define WEIGHT_HALF (WEIGHT_ONE / 2)
 
-#define LUA_IMAGE_RESIZE_MAX_PIXELS (1920U * 1080U)
+typedef struct {
+    uint32_t w00;
+    uint32_t w10;
+    uint32_t w01;
+    uint32_t w11;
+} sample_weights_t;
 
-static const char *TAG = "image_resize";
-
-static size_t lua_image_resize_bpp(lua_image_format_t format)
+static inline uint32_t weighted_sum(const sample_weights_t *w, uint8_t a, uint8_t b, uint8_t c, uint8_t d)
 {
-    return format == LUA_IMAGE_FORMAT_GRAY8 ? 1 : format == LUA_IMAGE_FORMAT_RGB565LE ? 2 : 0;
+    return w->w00 * a + w->w10 * b + w->w01 * c + w->w11 * d;
 }
 
-static inline int clamp_int(int v, int lo, int hi)
+static inline uint8_t rounded_channel(uint32_t sum)
 {
-    if (v < lo) {
-        return lo;
-    }
-    if (v > hi) {
-        return hi;
-    }
-    return v;
+    return (uint8_t)((sum + WEIGHT_HALF) / WEIGHT_ONE);
 }
 
-static esp_err_t lua_image_resize_alloc(size_t bytes, uint8_t **out)
+static inline uint16_t read_rgb565(const uint8_t *pixel, bool big_endian)
 {
-    *out = (uint8_t *)heap_caps_aligned_calloc(16, 1, bytes, MALLOC_CAP_8BIT | MALLOC_CAP_SPIRAM);
-    if (*out == NULL) {
-        ESP_LOGE(TAG, "resize output alloc failed: %u bytes", (unsigned)bytes);
-        return ESP_ERR_NO_MEM;
-    }
-    return ESP_OK;
+    return big_endian ? (uint16_t)((pixel[0] << 8) | pixel[1]) : (uint16_t)((pixel[1] << 8) | pixel[0]);
 }
 
-esp_err_t lua_image_resize_ppa(const lua_image_source_t *src, lua_image_format_t dst_format, int dst_width, int dst_height,
-                               lua_image_resize_filter_t filter, lua_image_view_t *out)
+static inline uint8_t expand_channel(uint16_t pixel, unsigned shift, unsigned bits)
 {
-    size_t bpp = lua_image_resize_bpp(dst_format);
-
-    if (src == NULL || out == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    memset(out, 0, sizeof(*out));
-    if (filter != LUA_IMAGE_RESIZE_FILTER_BILINEAR || bpp == 0 || dst_width <= 0 || dst_height <= 0 ||
-        (size_t)dst_width > LUA_IMAGE_RESIZE_MAX_PIXELS / (size_t)dst_height) {
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-    return lua_image_ppa_transform(src, dst_format, dst_width, dst_height, out);
+    unsigned channel = (pixel >> shift) & ((1U << bits) - 1);
+    return (uint8_t)((channel << (8 - bits)) | (channel >> (2 * bits - 8)));
 }
 
-static void resize_gray8_nearest(const uint8_t *src, int sw, int sh,
-                                 uint8_t *dst, int dw, int dh)
+/* Keep the channel shifts constant even when the firmware is built with -Os. */
+static inline __attribute__((always_inline)) uint8_t blend_rgb565_channel(const sample_weights_t *w, uint16_t a, uint16_t b,
+                                                                          uint16_t c, uint16_t d, unsigned shift, unsigned bits)
 {
-    /* Top-left mapping with Q16 fixed-point step. */
-    uint32_t x_step = (uint32_t)(((uint64_t)sw << 16) / (uint32_t)dw);
-    uint32_t y_step = (uint32_t)(((uint64_t)sh << 16) / (uint32_t)dh);
+    return rounded_channel(weighted_sum(w, expand_channel(a, shift, bits), expand_channel(b, shift, bits),
+                                        expand_channel(c, shift, bits), expand_channel(d, shift, bits)));
+}
 
-    for (int y = 0; y < dh; y++) {
-        uint32_t sy_q16 = (uint32_t)y * y_step;
-        int sy = clamp_int((int)(sy_q16 >> 16), 0, sh - 1);
-        const uint8_t *src_row = src + (size_t)sy * (size_t)sw;
-        uint8_t *dst_row = dst + (size_t)y * (size_t)dw;
-        uint32_t sx_q16 = 0;
+static inline sample_weights_t sample_weights(uint16_t fx, uint16_t fy)
+{
+    /* Round only the cross term so the four Q16 weights always sum to one. */
+    uint32_t cross = ((uint32_t)fx * fy + WEIGHT_HALF) / WEIGHT_ONE;
+    return (sample_weights_t) {
+        .w00 = WEIGHT_ONE - fx - (fy - cross),
+        .w10 = fx - cross,
+        .w01 = fy - cross,
+        .w11 = cross,
+    };
+}
 
-        for (int x = 0; x < dw; x++) {
-            int sx = clamp_int((int)(sx_q16 >> 16), 0, sw - 1);
-            dst_row[x] = src_row[sx];
-            sx_q16 += x_step;
+void lua_image_resize_rgb565_span(uint16_t *dst, const uint16_t *row, int count, int width, size_t stride,
+                                  size_t dy, uint32_t sx, uint32_t step, uint16_t fy)
+{
+    for (int i = 0; i < count; i++, sx += step) {
+        int x = (int)(sx >> 16);
+        const uint16_t *p = row + x * stride;
+        size_t dx = x + 1 < width ? stride : 0;
+        sample_weights_t w = sample_weights((uint16_t)sx, fy);
+        uint16_t a = p[0], b = p[dx], c = p[dy], d = p[dy + dx];
+        uint8_t r = blend_rgb565_channel(&w, a, b, c, d, 11, 5);
+        uint8_t g = blend_rgb565_channel(&w, a, b, c, d, 5, 6);
+        uint8_t blue = blend_rgb565_channel(&w, a, b, c, d, 0, 5);
+        dst[i] = (uint16_t)(((r & 0xf8) << 8) | ((g & 0xfc) << 3) | (blue >> 3));
+    }
+}
+
+void lua_image_bilinear_sample(const uint8_t *src, size_t dx, size_t dy, uint16_t fx, uint16_t fy,
+                               lua_image_format_t format, uint8_t rgba[4])
+{
+    sample_weights_t w = sample_weights(fx, fy);
+    rgba[3] = UINT8_MAX;
+    if (format == LUA_IMAGE_FORMAT_GRAY8) {
+        uint8_t gray = rounded_channel(weighted_sum(&w, src[0], src[dx], src[dy], src[dx + dy]));
+        rgba[0] = gray;
+        rgba[1] = gray;
+        rgba[2] = gray;
+        return;
+    }
+    if (format == LUA_IMAGE_FORMAT_RGB565LE || format == LUA_IMAGE_FORMAT_RGB565BE) {
+        /* Read each packed sample once, including unaligned input. */
+        bool be = format == LUA_IMAGE_FORMAT_RGB565BE;
+        uint16_t a = read_rgb565(src, be);
+        uint16_t b = read_rgb565(src + dx, be);
+        uint16_t c = read_rgb565(src + dy, be);
+        uint16_t d = read_rgb565(src + dx + dy, be);
+        rgba[0] = blend_rgb565_channel(&w, a, b, c, d, 11, 5);
+        rgba[1] = blend_rgb565_channel(&w, a, b, c, d, 5, 6);
+        rgba[2] = blend_rgb565_channel(&w, a, b, c, d, 0, 5);
+        return;
+    }
+
+    uint8_t a[4], b[4], c[4], d[4];
+    lua_image_unpack_pixel(src, format, a);
+    lua_image_unpack_pixel(src + dx, format, b);
+    lua_image_unpack_pixel(src + dy, format, c);
+    lua_image_unpack_pixel(src + dx + dy, format, d);
+    if (format == LUA_IMAGE_FORMAT_RGBA8888 && (a[3] & b[3] & c[3] & d[3]) != UINT8_MAX) {
+        /* Fold alpha into each weight. Even 255 * 255 * 65536 plus rounding fits in uint32_t. */
+        w.w00 *= a[3];
+        w.w10 *= b[3];
+        w.w01 *= c[3];
+        w.w11 *= d[3];
+        uint32_t alpha = w.w00 + w.w10 + w.w01 + w.w11;
+        rgba[3] = rounded_channel(alpha);
+        for (int i = 0; i < 3; i++) {
+            uint32_t sum = weighted_sum(&w, a[i], b[i], c[i], d[i]);
+            rgba[i] = alpha ? (uint8_t)((sum + alpha / 2) / alpha) : 0;
         }
+        return;
     }
-}
-
-static void resize_gray8_bilinear(const uint8_t *src, int sw, int sh,
-                                  uint8_t *dst, int dw, int dh)
-{
-    uint32_t x_step = (uint32_t)(((uint64_t)sw << 16) / (uint32_t)dw);
-    uint32_t y_step = (uint32_t)(((uint64_t)sh << 16) / (uint32_t)dh);
-
-    for (int y = 0; y < dh; y++) {
-        uint32_t sy_q16 = (uint32_t)y * y_step;
-        int sy0 = clamp_int((int)(sy_q16 >> 16), 0, sh - 1);
-        int sy1 = clamp_int(sy0 + 1, 0, sh - 1);
-        uint32_t fy = sy_q16 & 0xFFFF;
-        uint32_t inv_fy = 0x10000 - fy;
-        const uint8_t *row0 = src + (size_t)sy0 * (size_t)sw;
-        const uint8_t *row1 = src + (size_t)sy1 * (size_t)sw;
-        uint8_t *dst_row = dst + (size_t)y * (size_t)dw;
-        uint32_t sx_q16 = 0;
-
-        for (int x = 0; x < dw; x++) {
-            int sx0 = clamp_int((int)(sx_q16 >> 16), 0, sw - 1);
-            int sx1 = clamp_int(sx0 + 1, 0, sw - 1);
-            uint32_t fx = sx_q16 & 0xFFFF;
-            uint32_t inv_fx = 0x10000 - fx;
-            /* Two-step blend: horizontal first, then vertical, all in Q16. */
-            uint32_t top = (row0[sx0] * inv_fx + row0[sx1] * fx) >> 16;
-            uint32_t bot = (row1[sx0] * inv_fx + row1[sx1] * fx) >> 16;
-            dst_row[x] = (uint8_t)((top * inv_fy + bot * fy) >> 16);
-            sx_q16 += x_step;
-        }
+    for (int i = 0; i < 3; i++) {
+        rgba[i] = rounded_channel(weighted_sum(&w, a[i], b[i], c[i], d[i]));
     }
-}
-
-static inline void rgb565_unpack(uint16_t px, uint8_t *r, uint8_t *g, uint8_t *b)
-{
-    /* Expand to 8-bit by replicating high bits into the gap; matches the
-     * inverse used in lua_image_convert.c. */
-    uint16_t rr = (px >> 11) & 0x1f;
-    uint16_t gg = (px >> 5) & 0x3f;
-    uint16_t bb = px & 0x1f;
-
-    *r = (uint8_t)((rr << 3) | (rr >> 2));
-    *g = (uint8_t)((gg << 2) | (gg >> 4));
-    *b = (uint8_t)((bb << 3) | (bb >> 2));
-}
-
-static inline uint16_t rgb888_pack_565(uint32_t r, uint32_t g, uint32_t b)
-{
-    return (uint16_t)(((r & 0xF8) << 8) | ((g & 0xFC) << 3) | ((b & 0xF8) >> 3));
-}
-
-static void resize_rgb565_nearest(const uint8_t *src, int sw, int sh,
-                                  uint8_t *dst, int dw, int dh)
-{
-    const uint16_t *src16 = (const uint16_t *)src;
-    uint16_t *dst16 = (uint16_t *)dst;
-    uint32_t x_step = (uint32_t)(((uint64_t)sw << 16) / (uint32_t)dw);
-    uint32_t y_step = (uint32_t)(((uint64_t)sh << 16) / (uint32_t)dh);
-
-    for (int y = 0; y < dh; y++) {
-        uint32_t sy_q16 = (uint32_t)y * y_step;
-        int sy = clamp_int((int)(sy_q16 >> 16), 0, sh - 1);
-        const uint16_t *src_row = src16 + (size_t)sy * (size_t)sw;
-        uint16_t *dst_row = dst16 + (size_t)y * (size_t)dw;
-        uint32_t sx_q16 = 0;
-
-        for (int x = 0; x < dw; x++) {
-            int sx = clamp_int((int)(sx_q16 >> 16), 0, sw - 1);
-            dst_row[x] = src_row[sx];
-            sx_q16 += x_step;
-        }
-    }
-}
-
-static void resize_rgb565_bilinear(const uint8_t *src, int sw, int sh,
-                                   uint8_t *dst, int dw, int dh)
-{
-    const uint16_t *src16 = (const uint16_t *)src;
-    uint16_t *dst16 = (uint16_t *)dst;
-    uint32_t x_step = (uint32_t)(((uint64_t)sw << 16) / (uint32_t)dw);
-    uint32_t y_step = (uint32_t)(((uint64_t)sh << 16) / (uint32_t)dh);
-
-    for (int y = 0; y < dh; y++) {
-        uint32_t sy_q16 = (uint32_t)y * y_step;
-        int sy0 = clamp_int((int)(sy_q16 >> 16), 0, sh - 1);
-        int sy1 = clamp_int(sy0 + 1, 0, sh - 1);
-        uint32_t fy = sy_q16 & 0xFFFF;
-        uint32_t inv_fy = 0x10000 - fy;
-        const uint16_t *row0 = src16 + (size_t)sy0 * (size_t)sw;
-        const uint16_t *row1 = src16 + (size_t)sy1 * (size_t)sw;
-        uint16_t *dst_row = dst16 + (size_t)y * (size_t)dw;
-        uint32_t sx_q16 = 0;
-
-        for (int x = 0; x < dw; x++) {
-            int sx0 = clamp_int((int)(sx_q16 >> 16), 0, sw - 1);
-            int sx1 = clamp_int(sx0 + 1, 0, sw - 1);
-            uint32_t fx = sx_q16 & 0xFFFF;
-            uint32_t inv_fx = 0x10000 - fx;
-            uint8_t r00, g00, b00, r01, g01, b01, r10, g10, b10, r11, g11, b11;
-
-            rgb565_unpack(row0[sx0], &r00, &g00, &b00);
-            rgb565_unpack(row0[sx1], &r01, &g01, &b01);
-            rgb565_unpack(row1[sx0], &r10, &g10, &b10);
-            rgb565_unpack(row1[sx1], &r11, &g11, &b11);
-
-            uint32_t top_r = ((uint32_t)r00 * inv_fx + (uint32_t)r01 * fx) >> 16;
-            uint32_t top_g = ((uint32_t)g00 * inv_fx + (uint32_t)g01 * fx) >> 16;
-            uint32_t top_b = ((uint32_t)b00 * inv_fx + (uint32_t)b01 * fx) >> 16;
-            uint32_t bot_r = ((uint32_t)r10 * inv_fx + (uint32_t)r11 * fx) >> 16;
-            uint32_t bot_g = ((uint32_t)g10 * inv_fx + (uint32_t)g11 * fx) >> 16;
-            uint32_t bot_b = ((uint32_t)b10 * inv_fx + (uint32_t)b11 * fx) >> 16;
-            uint32_t r = (top_r * inv_fy + bot_r * fy) >> 16;
-            uint32_t g = (top_g * inv_fy + bot_g * fy) >> 16;
-            uint32_t b = (top_b * inv_fy + bot_b * fy) >> 16;
-
-            dst_row[x] = rgb888_pack_565(r, g, b);
-            sx_q16 += x_step;
-        }
-    }
-}
-
-esp_err_t lua_image_resize_view(const lua_image_view_t *src,
-                                int dst_width,
-                                int dst_height,
-                                lua_image_resize_filter_t filter,
-                                lua_image_view_t *out)
-{
-    size_t bpp;
-    size_t pixel_count;
-    size_t output_bytes;
-    uint8_t *buffer = NULL;
-    esp_err_t err;
-
-    if (src == NULL || out == NULL || src->data == NULL) {
-        return ESP_ERR_INVALID_ARG;
-    }
-    memset(out, 0, sizeof(*out));
-    if (src->width <= 0 || src->height <= 0 || dst_width <= 0 || dst_height <= 0) {
-        ESP_LOGE(TAG, "invalid resize dims: %dx%d -> %dx%d",
-                 src->width, src->height, dst_width, dst_height);
-        return ESP_ERR_INVALID_SIZE;
-    }
-    if ((size_t)dst_width > LUA_IMAGE_RESIZE_MAX_PIXELS / (size_t)dst_height) {
-        ESP_LOGE(TAG, "resize destination exceeds pixel limit: %dx%d", dst_width, dst_height);
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    bpp = lua_image_resize_bpp(src->format);
-    if (bpp == 0) {
-        ESP_LOGE(TAG, "resize only supports GRAY8 / RGB565LE, got %s", lua_image_format_name(src->format));
-        return ESP_ERR_NOT_SUPPORTED;
-    }
-
-    pixel_count = (size_t)src->width * (size_t)src->height;
-    if (src->bytes < pixel_count * bpp) {
-        ESP_LOGE(TAG, "resize source buffer too small: %u < %u", (unsigned)src->bytes, (unsigned)(pixel_count * bpp));
-        return ESP_ERR_INVALID_SIZE;
-    }
-
-    output_bytes = (size_t)dst_width * (size_t)dst_height * bpp;
-    err = lua_image_resize_alloc(output_bytes, &buffer);
-    if (err != ESP_OK) {
-        return err;
-    }
-
-    if (src->format == LUA_IMAGE_FORMAT_GRAY8) {
-        if (filter == LUA_IMAGE_RESIZE_FILTER_BILINEAR) {
-            resize_gray8_bilinear(src->data, src->width, src->height, buffer, dst_width, dst_height);
-        } else {
-            resize_gray8_nearest(src->data, src->width, src->height, buffer, dst_width, dst_height);
-        }
-    } else {
-        if (filter == LUA_IMAGE_RESIZE_FILTER_BILINEAR) {
-            resize_rgb565_bilinear(src->data, src->width, src->height, buffer, dst_width, dst_height);
-        } else {
-            resize_rgb565_nearest(src->data, src->width, src->height, buffer, dst_width, dst_height);
-        }
-    }
-
-    out->data = buffer;
-    out->bytes = output_bytes;
-    out->width = dst_width;
-    out->height = dst_height;
-    out->format = src->format;
-    out->owned = true;
-    strlcpy(out->source_format, src->source_format, sizeof(out->source_format));
-    return ESP_OK;
 }

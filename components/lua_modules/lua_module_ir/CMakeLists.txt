@@ -23,9 +23,9 @@ idf_component_register(
         "src/json"
         "src/port"
     REQUIRES
-        cap_lua
+        claw_lua_runtime
     PRIV_REQUIRES
-        claw_core
+        claw_utils
         esp_driver_rmt
         esp_driver_gpio
 )

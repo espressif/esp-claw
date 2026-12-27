@@ -69,7 +69,7 @@ GPIO10 emits a 20 MHz XCLK for the OV2640 while the camera is open. On some
 units this couples into the SD card's SPI lines and produces CRC errors
 (`sdmmc_card_init failed (0x107)`) when both are active. If you see this
 under load, either close the camera when reading the SD card or drop the
-SD SPI `frequency` in `board_devices.yaml` to `1000000` (1 MHz).
+SD SPI `frequency` in `board_devices.yaml` to `SDMMC_FREQ_PROBING` (400 kHz).
 
 ## Build & Flash
 

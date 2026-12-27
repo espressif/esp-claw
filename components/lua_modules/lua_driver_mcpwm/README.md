@@ -1,53 +1,33 @@
 # Lua MCPWM
 
-`require("mcpwm")` provides one or two PWM outputs with a shared frequency.
+`require("mcpwm")` provides 1- or 2-channel motor/servo PWM with optional center-aligned counting, complementary outputs, and dead time.
 
 ## API
 
 | Call | Result / behavior |
 | --- | --- |
-| `mcpwm.new(config)` | Returns a handle with output stopped and pins low. |
-| `pwm:start()` | Starts output using the configured duty. |
-| `pwm:stop()` | Stops output and drives pins low, including inverted outputs. |
-| `pwm:set_enabled(boolean)` | Equivalent to `start()` or `stop()`. |
-| `pwm:set_duty(percent)` | Sets channel 1 duty; while stopped, saves it for the next start. |
-| `pwm:set_duty(channel, percent)` | Sets duty for channel `1` or `2`; channel 2 requires `gpio_b`. |
-| `pwm:set_frequency(hz)` | Changes both channels' frequency; running outputs briefly stop and restart. |
-| `pwm:get_channel_count()` | Returns `1` or `2`. |
-| `pwm:close()` | Stops output and releases resources; repeated close is allowed. |
-
-Except for `new()` and `get_channel_count()`, calls return no values on success. Invalid arguments and driver failures raise Lua errors. After a failed `close()`, only another `close()` is allowed.
+| `mcpwm.new(config)` | Open MCPWM timer/operator/channels with output stopped and pins low. |
+| `pwm:start()` / `pwm:stop()` / `pwm:set_enabled(bool)` | Start or stop PWM output cleanly. |
+| `pwm:set_duty(percent)` / `pwm:set_duty(ch, percent)` | Set duty (`0..100`) for channel `1` or `2` (`ch 2` disallowed in complementary mode). |
+| `pwm:set_frequency(hz)` | Update frequency (temporarily stops running output). |
+| `pwm:get_channel_count()` | Return `1` or `2`. |
+| `pwm:info()` | Return `{ group_id, resolution_hz, frequency_hz, period_ticks, count_mode, complementary, dead_time_ns, channel_count, running, gpio, gpio_b? }`. |
+| `pwm:close()` | Stop output and release resources (supports `<close>`). |
 
 ## Configuration
-
-| Field | Meaning | Default |
-| --- | --- | --- |
-| `gpio` / `gpio_a` | Primary output GPIO (`gpio` takes precedence) | Required |
-| `gpio_b` | Secondary output GPIO, different from the primary GPIO | None |
-| `group_id` | MCPWM hardware group | `0` |
-| `resolution_hz` | Requested timer resolution | `1000000` |
-| `frequency_hz` | Output frequency | `1000` |
-| `duty_percent` / `duty_percent_b` | Channel 1 / 2 duty before inversion | `50` |
-| `invert` / `invert_b` | Channel 1 / 2 output inversion; boolean | `false` |
-
-Use available output-capable GPIOs. Duty must be finite and within `0..100`. Frequency and resolution must be positive integers within Lua's integer range and `uint32_t`; each period must contain at least two hardware ticks and fit the timer. Actual frequency and duty are limited by hardware resolution.
-
-## Usage constraints
-
-- Start, stop, and transitions from 0%/100% to intermediate duty can block for a PWM period plus scheduler delay. Frequency changes introduce an output gap; transitions are not guaranteed glitch-free or phase-continuous.
-- Hardware update failures may leave output stopped. If frequency changes successfully but restarting fails, the new frequency remains configured.
-- Use a handle within its owning Lua runtime. Call `close()` when finished; job shutdown provides fallback cleanup. Available groups and handles depend on the chip.
+- `gpio` / `gpio_a` (required), `gpio_b` (optional secondary GPIO)
+- `group_id`: `0 .. SOC_MCPWM_GROUPS - 1` (omitted auto-selects first available group)
+- `resolution_hz` (`1000000`), `frequency_hz` (`1000`), `duty_percent` (`50`), `duty_percent_b` (`50`), `invert` (`false`), `invert_b` (`false`)
+- `count_mode`: `"up"` (default) or `"up_down"` (center-aligned symmetric PWM)
+- `complementary`: boolean (`false` default; requires `gpio_b`, pairs `gpio_b` as inverted `gpio_a`)
+- `dead_time_ns`: non-negative nanoseconds (`0` default; requires `complementary = true` when `> 0`)
 
 ## Example
-
 ```lua
 local mcpwm = require("mcpwm")
-local pwm = mcpwm.new({gpio = 2, gpio_b = 4, frequency_hz = 1000, duty_percent = 25, duty_percent_b = 75})
+local pwm <close> = mcpwm.new({
+    gpio_a = 4, gpio_b = 5, frequency_hz = 20000,
+    count_mode = "up_down", complementary = true, dead_time_ns = 500, duty_percent = 40,
+})
 pwm:start()
-pwm:set_duty(50)
-pwm:set_duty(2, 40)
-pwm:stop()
-pwm:close()
 ```
-
-Use free GPIOs suitable for the connected hardware. Occupied or unavailable resources raise an error. If `close()` fails, retry it before reusing the resources.

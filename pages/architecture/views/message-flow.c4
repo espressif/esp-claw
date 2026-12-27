@@ -1,0 +1,25 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  dynamic view message_flow {
+    variant sequence
+    title '主流程 · 一次 IM 往返'
+    description '原生默认规则的普通文本直接输入 Agent，不以前置工作提示等待网络。此图展示一次 OUTPUT_END 输出；同一 turn 可多次输出，发送返回不等同平台远端送达。'
+    order 2
+
+    platforms -> esp.lua_modules.im.gateway '收到文本'
+    esp.lua_modules.im.gateway -> esp.lua_modules.router.service '带会话的消息'
+    esp.lua_modules.router.service -> esp.runtime.agent_host '输入 Agent'
+    esp.runtime.agent_host -> esp.lua_modules.router.service 'OUTPUT_END 输出事件'
+    esp.lua_modules.router.service -> esp.lua_modules.im.gateway '发送本次输出'
+    esp.lua_modules.im.gateway -> platforms '调用平台发送'
+
+    include platforms with { title 'IM 平台'; description ''; technology ''; navigateTo index }
+    include esp.lua_modules.im.gateway with { title 'IM 收发'; description ''; technology ''; navigateTo im_ingress }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo automation }
+    include esp.runtime.agent_host with { title 'Agent'; description ''; technology ''; navigateTo runtime }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+}

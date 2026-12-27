@@ -1,3 +1,45 @@
+pre_check_pre_commit:
+  stage: pre-check
+  tags:
+    - build
+  image: python:3.12
+  extends:
+    - .rules:pre_check:pre_commit
+  variables:
+    GIT_DEPTH: 0
+  script:
+    - pip install --quiet pre-commit
+    # These hooks are clean repository-wide and must stay that way.
+    - pre-commit run --all-files --show-diff-on-failure astyle_py
+    - pre-commit run --all-files --show-diff-on-failure check-copyright
+    - pre-commit run --all-files --show-diff-on-failure codespell
+    # Remaining hooks only gate files changed by the merge request.
+    - |
+      if [ -n "${CI_MERGE_REQUEST_DIFF_BASE_SHA:-}" ]; then
+        pre-commit run --show-diff-on-failure --from-ref "$CI_MERGE_REQUEST_DIFF_BASE_SHA" --to-ref HEAD
+      fi
+
+pre_check_agent_framework:
+  stage: pre-check
+  tags:
+    - build
+  image: rust:1.96.0
+  extends:
+    - .rules:pre_check:agent_framework
+  script:
+    - apt-get update
+    - apt-get install --yes --no-install-recommends pkg-config zstd
+    # Stable only builds cargo-public-api; the workspace uses agent-framework/rust-toolchain.toml.
+    - rustup toolchain install stable --profile minimal
+    - rustup toolchain install "$(cat agent-framework/public-api-toolchain)" --profile minimal
+    - cargo +stable install cargo-public-api --version 0.52.0 --locked
+    - cargo install espup --version 0.17.1 --locked
+    - espup install --std --stable-version 1.96.0 --toolchain-version 1.95.0.0 --targets esp32s3,esp32c5,esp32p4 --export-file /tmp/export-esp.sh
+    - . /tmp/export-esp.sh
+    - ./agent-framework/check.sh
+    - ./agent-framework/build-idf-staticlib.sh --check
+    - ./agent-framework/harness.sh
+
 pre_check_docs:
   stage: pre-check
   tags:

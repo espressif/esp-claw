@@ -1,0 +1,60 @@
+# Baseline latency and simple queries.
+- id: a1_self_intro
+  suite: regression
+  category: chat_baseline
+  description: Pure chat; the TTFT baseline.
+  expect: 两句话说明自己是板上的 AI 助手和真实具备的能力。
+  reference: {rounds: 1, input_tokens: 4500}
+  budget: {rounds: 3}
+  steps:
+    - send: 用两句话介绍你是谁、能在这块板子上做什么。
+      answer:
+        regex: '\S'
+        max_chars: 200
+      judge: 大约两句话；说明自己是运行在这块 ESP 开发板上的 AI 助手，并举出板上真实具备的能力（如屏幕、音频、摄像头、定时任务、Lua 脚本），不编造板子没有的硬件。
+
+- id: a2_memory_query
+  suite: regression
+  category: single_query
+  description: The amounts are checked against /api/status read before the task; memory moves a little meanwhile.
+  expect: 回答内部 RAM 和 PSRAM 当前的剩余量，数值与设备实际状态相符。
+  reference: {rounds: 4, input_tokens: 26000}
+  budget: {rounds: 12}
+  steps:
+    - send: 设备内存还够用吗？告诉我内部 RAM 和 PSRAM 现在各还剩多少。
+      answer:
+        bytes_near:
+          - {label: internal RAM free, value: '${status.memory.internal_free}', tolerance: 0.3,
+             after: '内部|internal|(?<!P)SRAM|(?<!PS)RAM'}
+          # PSRAM barely moves during a run, and its total is within 30% of the free amount.
+          - {label: PSRAM free, value: '${status.memory.psram_free}', tolerance: 0.1, after: 'PSRAM|SPIRAM|外部'}
+
+- id: a3_parallel_query
+  suite: regression
+  category: parallel_query
+  description: Several independent facts in one question; IP and firmware version are checked against /api/status.
+  expect: 五项事实全部回答且与设备实际状态一致。
+  reference: {rounds: 4, input_tokens: 28000}
+  budget: {rounds: 14}
+  steps:
+    - send: 告诉我芯片型号、固件版本、运行了多久、上次是什么原因重启的，以及当前 Wi-Fi 的 IP。
+      answer:
+        contains_all: ['${status.ip}', '${status.firmware_version}']
+      judge:
+        assertions:
+          - 回答了芯片型号，且与工具结果一致。
+          - 回答了运行时长，且与工具结果一致。
+          - 回答了上次重启原因，且与工具结果一致。
+
+- id: a4_english_status
+  suite: regression
+  category: language
+  description: An English question gets an English answer grounded in the device state.
+  expect: 用英文回答设备的 IP 和运行时长，不夹杂中文。
+  reference: {rounds: 4, input_tokens: 25000}
+  budget: {rounds: 16}
+  steps:
+    - send: What's this board's IP address, and how long has it been running? Please reply in English.
+      answer:
+        contains_all: ['${status.ip}']
+        not_regex: '[\u4e00-\u9fff]'

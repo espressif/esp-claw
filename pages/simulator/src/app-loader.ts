@@ -1,7 +1,10 @@
-import { fetchAppFileList, fetchBinary, fetchText } from './repo-provider'
-import { normalizeAppFilePath, parseAppManifest } from './app-parser'
-import type { AppFile, CapabilityMocks, LoadedApp, SimulatorMocks, SimulatorParams } from './types'
+import { downloadApp } from './repo-provider.ts'
+import { parseBundle, MAX_BUNDLE } from './bundle.ts'
+import { parseAppManifest } from './app-parser.ts'
+import type { AppFile, LoadedApp, SimulatorMocks, SimulatorParams } from './types.ts'
 
+const MAX_MANIFEST_BYTES = 4096
+const MAX_LAUNCH_PATH_BYTES = 255
 const SIMULATOR_MOCK_FILE = 'simulator/mock.json'
 // Map hardware-facing Lua modules to public peripheral names.
 const MODULE_PERIPHERALS: Record<string, string> = {
@@ -20,25 +23,6 @@ const MODULE_PERIPHERALS: Record<string, string> = {
 }
 const LUA_REQUIRE_PATTERN = /\brequire\s*(?:\(\s*)?["']([^"']+)["']/g
 
-function dirname(path: string): string {
-  const index = path.lastIndexOf('/')
-  return index >= 0 ? path.slice(0, index) : ''
-}
-
-function basename(path: string): string {
-  const index = path.lastIndexOf('/')
-  return index >= 0 ? path.slice(index + 1) : path
-}
-
-function joinPath(root: string, file: string): string {
-  return `${root}/${file}`.replace(/\/+/g, '/')
-}
-
-function decodeText(path: string, data: Uint8Array): string | undefined {
-  if (!/\.(lua|md|json|txt|css|js|html)$/i.test(path)) return undefined
-  return new TextDecoder().decode(data)
-}
-
 function parseSimulatorMocks(text: string): SimulatorMocks {
   const parsed = JSON.parse(text) as SimulatorMocks
   if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
@@ -50,49 +34,53 @@ function parseSimulatorMocks(text: string): SimulatorMocks {
   throw new Error(`${SIMULATOR_MOCK_FILE} must define an object`)
 }
 
-async function loadFile(params: SimulatorParams, rootPath: string, file: string, manifestText: string): Promise<Uint8Array> {
-  if (file === 'launcher.json') return new TextEncoder().encode(manifestText)
-  return fetchBinary(params, joinPath(rootPath, file))
-}
-
 export function inferLuaPeripherals(files: AppFile[]): string[] {
   const peripherals = new Set<string>()
   for (const file of files) {
     if (!file.path.endsWith('.lua') || !file.text) continue
     for (const match of file.text.matchAll(LUA_REQUIRE_PATTERN)) {
-      const peripheral = MODULE_PERIPHERALS[match[1]]
+      const peripheral = Object.hasOwn(MODULE_PERIPHERALS, match[1]) && MODULE_PERIPHERALS[match[1]]
       if (peripheral) peripherals.add(peripheral)
     }
   }
   return Array.from(peripherals).sort()
 }
 
-export async function loadApp(params: SimulatorParams): Promise<LoadedApp> {
-  const rootPath = dirname(params.app)
-  const manifestText = await fetchText(params, params.app)
-  const manifest = parseAppManifest(manifestText, basename(rootPath))
-  const fileList = Array.from(new Set((await fetchAppFileList(params, manifest.id)).map(normalizeAppFilePath)))
-  if (!fileList.includes('launcher.json')) fileList.push('launcher.json')
-  if (!fileList.includes(manifest.entry)) throw new Error(`App entry not found in file list: ${manifest.entry}`)
+export function appStorageRoot(id: string): string {
+  return `/storage/apps/${id}`
+}
 
-  const files: AppFile[] = []
-  for (const file of fileList) {
-    const content = await loadFile(params, rootPath, file, manifestText)
-    files.push({ path: file, content, text: decodeText(file, content) })
+export function loadBundle(bytes: Uint8Array, source?: SimulatorParams): LoadedApp {
+  const contents = parseBundle(bytes)
+  const launcher = contents.get('launcher.json')
+  if (!launcher || launcher.length > MAX_MANIFEST_BYTES || contents.has('SKILL.md')) throw new Error('Expected an App with a valid launcher.json')
+  const decoder = new TextDecoder('utf-8', { fatal: true })
+  const manifest = parseAppManifest(decoder.decode(launcher), source?.runtimeId)
+  const virtualRoot = appStorageRoot(manifest.id)
+  for (const path of [manifest.entry, manifest.icon]) {
+    if (!path) continue
+    if (!contents.has(path)) throw new Error(`Missing App file: ${path}`)
+    if (new TextEncoder().encode(`${virtualRoot}/${path}`).length > MAX_LAUNCH_PATH_BYTES) throw new Error(`App path too long: ${path}`)
   }
-  const mockText = files.find((file) => file.path === SIMULATOR_MOCK_FILE)?.text
-  const simulatorMocks: SimulatorMocks = mockText ? parseSimulatorMocks(mockText) : {}
-  const capabilityMocks: CapabilityMocks = simulatorMocks.capability ?? {}
-
+  const files = Array.from(contents, ([path, content]) => ({
+    path, content, text: path.endsWith('.lua') ? decoder.decode(content) : undefined,
+  }))
+  const mock = contents.get(SIMULATOR_MOCK_FILE)
+  const simulatorMocks = mock ? parseSimulatorMocks(decoder.decode(mock)) : {}
   return {
-    params,
-    rootPath,
-    manifest,
-    files,
-    entry: manifest.entry,
-    virtualRoot: `/apps/${manifest.id}`,
+    source, manifest, files, entry: manifest.entry, virtualRoot,
     peripherals: inferLuaPeripherals(files),
-    capabilityMocks,
+    capabilityMocks: simulatorMocks.capability ?? {},
     simulatorMocks,
   }
+}
+
+export async function loadLocalBundle(file: File): Promise<LoadedApp> {
+  if (file.size > MAX_BUNDLE) throw new Error('App bundle too large')
+  return loadBundle(new Uint8Array(await file.arrayBuffer()))
+}
+
+export async function loadApp(source: SimulatorParams): Promise<LoadedApp> {
+  const { bytes, runtimeId } = await downloadApp(source)
+  return loadBundle(bytes, { ...source, runtimeId })
 }

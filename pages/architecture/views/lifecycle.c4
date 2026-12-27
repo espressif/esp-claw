@@ -1,0 +1,30 @@
+// SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
+// SPDX-License-Identifier: Apache-2.0
+
+views {
+  dynamic view lifecycle {
+    variant sequence
+    title '细节 · 应用停止与释放'
+    description '展示消息子系统的关停阶段，UI、时间同步、MCP 与 CLI 入口也须先停或排空。任何阶段超时都保留 owner，不继续删除依赖；Rust 保持运行直到 host 回执与流排空。'
+    order 33
+
+    esp.main.lifecycle -> esp.lua_modules.scheduler.service '停止到期发布'
+    esp.main.lifecycle -> esp.lua_modules.im.gateway '停止入站并排空发送'
+    esp.lua_modules.im.gateway -> esp.main.lifecycle '入站、发送与完成回调全部排空'
+    esp.main.lifecycle -> esp.lua_modules.router.service '取消动作，排空事件与规则事务'
+    esp.main.lifecycle -> esp.runtime.claw_lua_runtime '请求取消剩余 Job'
+    esp.main.lifecycle -> esp.runtime.agent_host '排空接纳回执与 Session 流'
+    esp.main.lifecycle -> esp.rust.cabi '停止并 deinit Rust'
+    esp.main.lifecycle -> esp.runtime.claw_lua_runtime '等待 Job 真实退出，才允许后续释放'
+
+    include esp.main.lifecycle with { title '应用生命周期'; description ''; technology ''; navigateTo ownership }
+    include esp.lua_modules.scheduler.service with { title 'Scheduler'; description ''; technology ''; navigateTo automation_sources }
+    include esp.lua_modules.im.gateway with { title 'IM Gateway'; description ''; technology ''; navigateTo im_egress }
+    include esp.lua_modules.router.service with { title 'EventRouter'; description ''; technology ''; navigateTo router_cancellation }
+    include esp.runtime.claw_lua_runtime with { title 'Lua Runtime'; description ''; technology ''; navigateTo lua_execution }
+    include esp.runtime.agent_host with { title 'agent_host'; description ''; technology ''; navigateTo agent_admission }
+    include esp.rust.cabi with { title 'Rust C ABI'; description ''; technology ''; navigateTo runtime }
+    style * { size small }
+    autoLayout LeftRight 80 45
+  }
+}

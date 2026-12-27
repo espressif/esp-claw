@@ -1,15 +1,9 @@
 export interface SimulatorParams {
-  repo: string
-  ref: string
-  app: string
-}
-
-export interface RepoConfig {
-  id: string
-  label: string
-  rawBase: string
-  webBase: string
-  kind: 'skillsLabRaw' | 'gitRaw'
+  project: string
+  version: string
+  versionId: string
+  runtimeId?: string
+  metadata: string
 }
 
 export interface AppManifest {
@@ -21,6 +15,7 @@ export interface AppManifest {
   args?: Record<string, unknown>
   order?: number
   visible?: boolean
+  catalog?: { description?: string }
 }
 
 export interface CapabilityMocks {
@@ -53,8 +48,7 @@ export interface AppFile {
 }
 
 export interface LoadedApp {
-  params: SimulatorParams
-  rootPath: string
+  source?: SimulatorParams
   manifest: AppManifest
   files: AppFile[]
   entry: string

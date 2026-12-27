@@ -1,7 +1,7 @@
 idf_component_register(
     SRCS "src/lua_module_environmental_sensor.c"
     INCLUDE_DIRS "src"
-    REQUIRES cap_lua
+    REQUIRES claw_lua_runtime
     PRIV_REQUIRES lua_driver_i2c esp_driver_gpio esp_rom freertos
 )
 

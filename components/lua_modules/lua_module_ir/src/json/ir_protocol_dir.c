@@ -53,9 +53,13 @@ typedef struct {
 bool ir_protocol_id_valid(const char *id)
 {
     size_t length = id ? strlen(id) : 0;
-    if (!length || length >= IR_PROTOCOL_ID_MAX || id[0] == '.') return false;
+    if (!length || length >= IR_PROTOCOL_ID_MAX || id[0] == '.') {
+        return false;
+    }
     for (const char *c = id; *c; ++c) {
-        if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '.' || *c == '-')) return false;
+        if (!((*c >= 'a' && *c <= 'z') || (*c >= '0' && *c <= '9') || *c == '_' || *c == '.' || *c == '-')) {
+            return false;
+        }
     }
     return true;
 }
@@ -75,8 +79,12 @@ static bool file_exists(const char *path)
 static source_kind_t source_kind(const char *source)
 {
     struct stat st;
-    if (!source || stat(source, &st) != 0) return SOURCE_NONE;
-    if (S_ISDIR(st.st_mode)) return SOURCE_DIR;
+    if (!source || stat(source, &st) != 0) {
+        return SOURCE_NONE;
+    }
+    if (S_ISDIR(st.st_mode)) {
+        return SOURCE_DIR;
+    }
     return S_ISREG(st.st_mode) ? SOURCE_BUNDLE : SOURCE_NONE;
 }
 
@@ -88,16 +96,22 @@ static esp_err_t line_next(line_reader_t *r)
         if (r->size - r->length < LINE_CHUNK) {
             size_t size = r->size ? r->size * 2 : LINE_CHUNK;
             char *text = realloc(r->text, size);
-            if (!text) return ESP_ERR_NO_MEM;
+            if (!text) {
+                return ESP_ERR_NO_MEM;
+            }
             r->text = text;
             r->size = size;
         }
         if (!fgets(r->text + r->length, (int)(r->size - r->length), r->file)) {
-            if (ferror(r->file)) return ESP_FAIL;
+            if (ferror(r->file)) {
+                return ESP_FAIL;
+            }
             return r->length ? ESP_OK : ESP_ERR_NOT_FOUND;
         }
         r->length += strlen(r->text + r->length);
-        if (r->length > IR_PROTOCOL_FILE_MAX) return ESP_ERR_INVALID_SIZE;
+        if (r->length > IR_PROTOCOL_FILE_MAX) {
+            return ESP_ERR_INVALID_SIZE;
+        }
         if (r->text[r->length - 1] == '\n') {
             r->text[--r->length] = 0;
             return ESP_OK;
@@ -109,10 +123,14 @@ static esp_err_t line_next(line_reader_t *r)
 static bool line_id(const char *line, char *id)
 {
     const size_t prefix = sizeof(BUNDLE_PREFIX) - 1;
-    if (strncmp(line, BUNDLE_PREFIX, prefix)) return false;
+    if (strncmp(line, BUNDLE_PREFIX, prefix)) {
+        return false;
+    }
     const char *start = line + prefix;
     const char *end = strchr(start, '"');
-    if (!end || (size_t)(end - start) >= IR_PROTOCOL_ID_MAX) return false;
+    if (!end || (size_t)(end - start) >= IR_PROTOCOL_ID_MAX) {
+        return false;
+    }
     memcpy(id, start, (size_t)(end - start));
     id[end - start] = 0;
     return ir_protocol_id_valid(id);
@@ -121,35 +139,49 @@ static bool line_id(const char *line, char *id)
 static esp_err_t bundle_scan(const char *path, bundle_visit_t visit, void *ctx)
 {
     line_reader_t r = {.file = fopen(path, "rb")};
-    if (!r.file) return ESP_ERR_NOT_FOUND;
+    if (!r.file) {
+        return ESP_ERR_NOT_FOUND;
+    }
     char id[IR_PROTOCOL_ID_MAX];
     esp_err_t err;
     while ((err = line_next(&r)) == ESP_OK) {
-        if (!r.length) continue;
+        if (!r.length) {
+            continue;
+        }
         if (!line_id(r.text, id)) {
             ESP_LOGW(TAG, "%s: line without a leading id skipped", path);
             continue;
         }
-        if (!visit(id, r.text, r.length, ctx)) break;
+        if (!visit(id, r.text, r.length, ctx)) {
+            break;
+        }
     }
     fclose(r.file);
     free(r.text);
-    if (err == ESP_ERR_NOT_FOUND) return ESP_OK;
-    if (err != ESP_OK) ESP_LOGW(TAG, "read %s failed: %s", path, esp_err_to_name(err));
+    if (err == ESP_ERR_NOT_FOUND) {
+        return ESP_OK;
+    }
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "read %s failed: %s", path, esp_err_to_name(err));
+    }
     return err;
 }
 
 static esp_err_t bundle_parse(const char *id, const char *line, size_t length, ir_protocol_t **ret_protocol)
 {
     esp_err_t err = ir_protocol_parse(line, length, ret_protocol);
-    if (err != ESP_OK) ESP_LOGW(TAG, "bundle protocol %s invalid: %s", id, esp_err_to_name(err));
+    if (err != ESP_OK) {
+        ESP_LOGW(TAG, "bundle protocol %s invalid: %s", id, esp_err_to_name(err));
+    }
     return err;
 }
 
 static bool bundle_find_visit(const char *id, const char *line, size_t length, void *ctx)
 {
     bundle_find_t *find = ctx;
-    if (strcmp(id, find->id)) return true;
+    if (strcmp(id, find->id)) {
+        return true;
+    }
     find->err = find->ret_protocol ? bundle_parse(id, line, length, find->ret_protocol) : ESP_OK;
     return false;
 }
@@ -159,7 +191,9 @@ static esp_err_t source_find(const char *source, const char *id, char *path, ir_
 {
     switch (source_kind(source)) {
     case SOURCE_DIR:
-        if (!protocol_path(source, id, path) || !file_exists(path)) return ESP_ERR_NOT_FOUND;
+        if (!protocol_path(source, id, path) || !file_exists(path)) {
+            return ESP_ERR_NOT_FOUND;
+        }
         return ret_protocol ? ir_protocol_load(path, ret_protocol) : ESP_OK;
     case SOURCE_BUNDLE: {
         bundle_find_t find = {.id = id, .ret_protocol = ret_protocol, .err = ESP_ERR_NOT_FOUND};
@@ -173,12 +207,18 @@ static esp_err_t source_find(const char *source, const char *id, char *path, ir_
 
 esp_err_t ir_protocol_open(const char *const *sources, size_t source_count, const char *id, ir_protocol_t **ret_protocol)
 {
-    if (!sources || !ret_protocol || !ir_protocol_id_valid(id)) return ESP_ERR_INVALID_ARG;
+    if (!sources || !ret_protocol || !ir_protocol_id_valid(id)) {
+        return ESP_ERR_INVALID_ARG;
+    }
     *ret_protocol = NULL;
     char *path = malloc(PATH_SIZE);
-    if (!path) return ESP_ERR_NO_MEM;
+    if (!path) {
+        return ESP_ERR_NO_MEM;
+    }
     esp_err_t err = ESP_ERR_NOT_FOUND;
-    for (size_t i = 0; err == ESP_ERR_NOT_FOUND && i < source_count; ++i) err = source_find(sources[i], id, path, ret_protocol);
+    for (size_t i = 0; err == ESP_ERR_NOT_FOUND && i < source_count; ++i) {
+        err = source_find(sources[i], id, path, ret_protocol);
+    }
     free(path);
     if (err == ESP_OK && strcmp((*ret_protocol)->id, id)) {
         ir_protocol_free(*ret_protocol);
@@ -193,7 +233,9 @@ static bool file_id(const char *name, char *id)
 {
     size_t length = strlen(name);
     size_t suffix = strlen(IR_PROTOCOL_FILE_SUFFIX);
-    if (length <= suffix || length - suffix >= IR_PROTOCOL_ID_MAX || strcmp(name + length - suffix, IR_PROTOCOL_FILE_SUFFIX)) return false;
+    if (length <= suffix || length - suffix >= IR_PROTOCOL_ID_MAX || strcmp(name + length - suffix, IR_PROTOCOL_FILE_SUFFIX)) {
+        return false;
+    }
     memcpy(id, name, length - suffix);
     id[length - suffix] = 0;
     return ir_protocol_id_valid(id);
@@ -202,14 +244,18 @@ static bool file_id(const char *name, char *id)
 static bool hidden_by_earlier(list_ctx_t *ctx, const char *id)
 {
     for (size_t j = 0; j < ctx->index; ++j) {
-        if (source_find(ctx->sources[j], id, ctx->path, NULL) != ESP_ERR_NOT_FOUND) return true;
+        if (source_find(ctx->sources[j], id, ctx->path, NULL) != ESP_ERR_NOT_FOUND) {
+            return true;
+        }
     }
     return false;
 }
 
 static void list_emit(list_ctx_t *ctx, const char *id, esp_err_t err, ir_protocol_t *protocol)
 {
-    if (err == ESP_OK && !strcmp(protocol->id, id)) ctx->more = ctx->cb(protocol, ctx->user_ctx);
+    if (err == ESP_OK && !strcmp(protocol->id, id)) {
+        ctx->more = ctx->cb(protocol, ctx->user_ctx);
+    }
     ir_protocol_free(protocol);
 }
 
@@ -229,19 +275,27 @@ static void list_dir(list_ctx_t *ctx, const char *source, char *id)
     DIR *dir = opendir(source);
     struct dirent *entry;
     while (dir && ctx->more && (entry = readdir(dir)) != NULL) {
-        if (!file_id(entry->d_name, id) || hidden_by_earlier(ctx, id) || !protocol_path(source, id, ctx->path)) continue;
+        if (!file_id(entry->d_name, id) || hidden_by_earlier(ctx, id) || !protocol_path(source, id, ctx->path)) {
+            continue;
+        }
         ir_protocol_t *protocol = NULL;
         esp_err_t err = ir_protocol_load(ctx->path, &protocol);
         list_emit(ctx, id, err, protocol);
     }
-    if (dir) closedir(dir);
+    if (dir) {
+        closedir(dir);
+    }
 }
 
 esp_err_t ir_protocol_list(const char *const *sources, size_t source_count, ir_protocol_list_cb_t cb, void *user_ctx)
 {
-    if (!sources || !cb) return ESP_ERR_INVALID_ARG;
+    if (!sources || !cb) {
+        return ESP_ERR_INVALID_ARG;
+    }
     char *path = malloc(PATH_SIZE + IR_PROTOCOL_ID_MAX);
-    if (!path) return ESP_ERR_NO_MEM;
+    if (!path) {
+        return ESP_ERR_NO_MEM;
+    }
     list_ctx_t ctx = {.sources = sources, .path = path, .cb = cb, .user_ctx = user_ctx, .more = true};
     esp_err_t err = ESP_OK;
     for (; err == ESP_OK && ctx.more && ctx.index < source_count; ++ctx.index) {

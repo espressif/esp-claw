@@ -1,216 +1,319 @@
 {
   "$schema": "http://json-schema.org/draft-07/schema#",
-  "title": "ESP-Claw Router Rules",
-  "description": "Schema for ESP-Claw router rules (router_rules.json)",
+  "title": "ESP-Claw Lua Router Rules",
   "type": "array",
+  "maxItems": 128,
   "items": {
     "type": "object",
+    "additionalProperties": false,
+    "required": [
+      "id",
+      "actions"
+    ],
     "properties": {
       "id": {
         "type": "string",
-        "description": "Unique identifier for the rule"
+        "minLength": 1,
+        "maxLength": 63
       },
       "description": {
         "type": "string",
-        "description": "Optional description of the rule"
+        "maxLength": 159
       },
       "enabled": {
         "type": "boolean",
-        "default": true,
-        "description": "Whether the rule is active"
+        "default": true
       },
       "consume_on_match": {
         "type": "boolean",
-        "default": true,
-        "description": "If true, the event is marked as consumed and no further rules are processed for the same event"
+        "default": false
       },
       "ack": {
         "type": "string",
-        "description": "Optional acknowledgment message template"
+        "maxLength": 255
       },
       "vars": {
-        "type": "object",
-        "description": "Rule-specific local variables",
-        "additionalProperties": true
+        "type": "object"
       },
       "match": {
         "type": "object",
-        "required": ["event_type"],
+        "additionalProperties": false,
         "properties": {
           "event_type": {
             "type": "string",
-            "description": "The type of event to match (e.g., 'message', 'trigger')"
+            "maxLength": 95
           },
           "event_key": {
             "type": "string",
-            "description": "Specific key to match within the event"
+            "maxLength": 95
           },
-          "source_cap": {
+          "source": {
             "type": "string",
-            "description": "Capability that emitted the event"
+            "maxLength": 95
           },
           "channel": {
             "type": "string",
-            "description": "Alias for source_channel (kept for compatibility; prefer source_channel)"
-          },
-          "source_channel": {
-            "type": "string",
-            "description": "Channel from which the event originated"
+            "maxLength": 95
           },
           "chat_id": {
             "type": "string",
-            "description": "Chat or session identifier"
+            "maxLength": 95
           },
           "content_type": {
             "type": "string",
-            "description": "Type of content in the event"
+            "maxLength": 95
           },
           "text": {
             "type": "string",
-            "description": "Text to match. Exact matching is the default unless text_match_rule is set."
+            "maxLength": 95
           },
           "text_match_rule": {
-            "type": "string",
-            "enum": ["exact", "prefix"],
-            "default": "exact",
-            "description": "Match mode for match.text. exact requires identical text; prefix matches a leading command token and exposes the remaining text as {{match.remainder}}."
+            "enum": [
+              "exact",
+              "prefix",
+              ""
+            ]
           }
-        },
-        "additionalProperties": false
+        }
       },
       "actions": {
         "type": "array",
         "minItems": 1,
+        "maxItems": 16,
         "items": {
-          "type": "object",
-          "required": ["type"],
-          "properties": {
-            "type": {
-              "type": "string",
-              "enum": [
-                "call_cap",
-                "run_agent",
-                "run_script",
-                "send_message",
-                "emit_event",
-                "drop"
-              ],
-              "description": "The action to perform"
-            },
-            "caller": {
-              "type": "string",
-              "enum": ["system", "agent", "console"],
-              "default": "system",
-              "description": "The security context for execution"
-            },
-            "cap": {
-              "type": "string",
-              "description": "Specific capability name (required for call_cap)"
-            },
-            "capture_output": {
-              "type": "boolean",
-              "default": true,
-              "description": "Whether to capture the output for subsequent actions"
-            },
-            "fail_open": {
-              "type": "boolean",
-              "default": false,
-              "description": "If true, rule processing continues even if this action fails"
-            },
-            "input": {
+          "oneOf": [
+            {
               "type": "object",
-              "description": "Action configuration. Supports template rendering via {{...}}",
-              "additionalProperties": true
-            }
-          },
-          "allOf": [
-            {
-              "if": {
-                "properties": { "type": { "const": "call_cap" } }
-              },
-              "then": { "required": ["cap", "input"] }
-            },
-            {
-              "if": { "properties": { "type": { "const": "send_message" } } },
-              "then": {
-                "properties": {
-                  "input": {
-                    "type": "object",
-                    "properties": {
-                      "channel": { "type": "string" },
-                      "chat_id": { "type": "string" },
-                      "message": { "type": "string" }
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "if": { "properties": { "type": { "const": "run_agent" } } },
-              "then": {
-                "properties": {
-                  "input": {
-                    "type": "object",
-                    "properties": {
-                      "text": { "type": "string" },
-                      "target_channel": { "type": "string" },
-                      "target_chat_id": { "type": "string" },
-                      "session_policy": {
-                        "type": "string",
-                        "enum": [
-                          "chat",
-                          "trigger",
-                          "global",
-                          "ephemeral",
-                          "nosave"
-                        ]
-                      }
-                    }
-                  }
-                }
-              }
-            },
-            {
-              "if": { "properties": { "type": { "const": "run_script" } } },
-              "then": {
-                "required": ["input"],
-                "properties": {
-                  "input": {
-                    "type": "object",
-                    "properties": {
-                      "path": { "type": "string" },
-                      "async": { "type": "boolean" }
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "input"
+              ],
+              "properties": {
+                "type": {
+                  "const": "run_script"
+                },
+                "fail_open": {
+                  "type": "boolean"
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "path"
+                  ],
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "minLength": 1,
+                      "maxLength": 255
                     },
-                    "required": ["path"]
+                    "args": {},
+                    "timeout_ms": {
+                      "type": "integer",
+                      "minimum": 1,
+                      "maximum": 30000
+                    }
                   }
                 }
               }
             },
             {
-              "if": { "properties": { "type": { "const": "emit_event" } } },
-              "then": {
-                "properties": {
-                  "input": {
-                    "type": "object",
-                    "properties": {
-                      "source_cap": { "type": "string" },
-                      "event_type": { "type": "string" },
-                      "source_channel": { "type": "string" },
-                      "chat_id": { "type": "string" },
-                      "message_id": { "type": "string" },
-                      "content_type": { "type": "string" },
-                      "text": { "type": "string" },
-                      "payload_json": { "type": "string" },
-                      "session_policy": {
-                        "type": "string",
-                        "enum": [
-                          "chat",
-                          "trigger",
-                          "global",
-                          "ephemeral",
-                          "nosave"
-                        ]
-                      }
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "input"
+              ],
+              "properties": {
+                "type": {
+                  "const": "emit_event"
+                },
+                "fail_open": {
+                  "type": "boolean"
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "source",
+                    "event_type"
+                  ],
+                  "properties": {
+                    "event_id": {
+                      "type": "string"
+                    },
+                    "source": {
+                      "type": "string"
+                    },
+                    "event_type": {
+                      "type": "string"
+                    },
+                    "source_channel": {
+                      "type": "string"
+                    },
+                    "target_channel": {
+                      "type": "string"
+                    },
+                    "source_endpoint": {
+                      "type": "string"
+                    },
+                    "target_endpoint": {
+                      "type": "string"
+                    },
+                    "chat_id": {
+                      "type": "string"
+                    },
+                    "sender_id": {
+                      "type": "string"
+                    },
+                    "message_id": {
+                      "type": "string"
+                    },
+                    "correlation_id": {
+                      "type": "string"
+                    },
+                    "content_type": {
+                      "type": "string"
+                    },
+                    "timestamp_ms": {
+                      "type": "string"
+                    },
+                    "session_id": {
+                      "type": "string"
+                    },
+                    "request_id": {
+                      "type": "string"
+                    },
+                    "session_policy": {
+                      "type": "string"
+                    },
+                    "text": {
+                      "type": "string"
+                    },
+                    "payload": {}
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type"
+              ],
+              "properties": {
+                "type": {
+                  "const": "drop"
+                },
+                "fail_open": {
+                  "type": "boolean"
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "input"
+              ],
+              "properties": {
+                "type": {
+                  "const": "im_send"
+                },
+                "fail_open": {
+                  "type": "boolean"
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "message"
+                  ],
+                  "properties": {
+                    "channel": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "chat_id": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "message": {
+                      "type": "string",
+                      "maxLength": 65536,
+                      "minLength": 1
+                    },
+                    "message_id": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "event_type": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "link_url": {
+                      "type": "string",
+                      "maxLength": 65536
+                    },
+                    "link_label": {
+                      "type": "string",
+                      "maxLength": 65536
+                    }
+                  }
+                }
+              }
+            },
+            {
+              "type": "object",
+              "additionalProperties": false,
+              "required": [
+                "type",
+                "input"
+              ],
+              "properties": {
+                "type": {
+                  "const": "agent_input"
+                },
+                "fail_open": {
+                  "type": "boolean"
+                },
+                "input": {
+                  "type": "object",
+                  "additionalProperties": false,
+                  "required": [
+                    "text"
+                  ],
+                  "properties": {
+                    "text": {
+                      "type": "string",
+                      "maxLength": 65536,
+                      "minLength": 1
+                    },
+                    "session_id": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      ]
+                    },
+                    "request_id": {
+                      "oneOf": [
+                        {
+                          "type": "string"
+                        },
+                        {
+                          "type": "integer",
+                          "minimum": 1,
+                          "maximum": 4294967295
+                        }
+                      ]
                     }
                   }
                 }
@@ -219,8 +322,6 @@
           ]
         }
       }
-    },
-    "required": ["id", "match", "actions"],
-    "additionalProperties": false
+    }
   }
 }

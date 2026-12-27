@@ -8,20 +8,21 @@ devices:
     config:
       # DAC Configuration (for audio output)
       dac_enabled: true
-      dac_max_channel: 1     # ES8311 support 1 DAC channel (default right channel, REG:0x09 - SDP_IN_SEL)
-      dac_channel_mask: "1"  # Enable left channel
-      mclk_enabled: true     # MCLK pin (GPIO13) is wired to ES8311; tell driver to use external MCLK
+      sys_cfg:
+        no_mclk: false  # MCLK pin (GPIO13) is wired to ES8311
+      dac_cfg:
+        ref_enable: true
 
     peripherals:
-      - name: gpio_pa_control
+      - pa_name: gpio_pa_control
         gain: 6
         active_level: 1
 
       # I2S interface for audio output
-      - name: i2s_audio_out
+      - i2s_name: i2s_audio_out
 
       # I2C interface for codec control
-      - name: i2c_master
+      - i2c_name: i2c_master
         address: 0x30
         frequency: 400000
 
@@ -32,18 +33,20 @@ devices:
     config:
       # ADC Configuration (for audio input)
       adc_enabled: true
-      adc_max_channel: 2            # ES8311 support 1 ADC channel and 1 DAC echo channel, default:ADCL + DACR, refer 8311 datasheet REG44 `ADCDAT_SEL`
-      adc_channel_mask: "11"        # Enable both left and right channels
-      adc_channel_labels: [RE, FC]  # DAC reference and ADC microphone
-      mclk_enabled: true            # MCLK pin (GPIO13) is wired to ES8311; required for stable ADC sampling clock
+      sys_cfg:
+        no_mclk: false  # MCLK pin (GPIO13) is wired to ES8311
+      adc_cfg:
+        label: [FC, RE]
+      dac_cfg:
+        ref_enable: true  # REG44 ADCL + DACR: DAC echo on the right channel
 
     # Peripheral configuration
     peripherals:
       # I2S interface for audio input
-      - name: i2s_audio_in
+      - i2s_name: i2s_audio_in
 
       # I2C interface for codec control
-      - name: i2c_master
+      - i2c_name: i2c_master
         address: 0x30
         frequency: 400000
 
@@ -58,7 +61,7 @@ devices:
         frequency: SDMMC_FREQ_HIGHSPEED
         bus_width: 4
         # If using slot 0, the pin must be configured as 0, the IO pins actually used are configured by the SDMMC driver
-        # For more details, please check https://github.com/espressif/esp-idf/blob/v5.5.1/components/esp_driver_sdmmc/src/sdmmc_host.c#L668
+        # For more details, please check https://github.com/espressif/esp-idf/blob/release/v6.1/components/esp_driver_sdmmc/src/sd_host_sdmmc.c#L1283
         pins:
           clk: 0
           cmd: 0
@@ -96,7 +99,7 @@ devices:
         pixel_format: LCD_COLOR_PIXEL_FORMAT_RGB565
         in_color_format: LCD_COLOR_FMT_RGB565
         out_color_format: 0
-        num_fbs: 1
+        num_fbs: 3
         flags:
           use_dma2d: false
           disable_lp: false
@@ -110,8 +113,8 @@ devices:
           vsync_pulse_width : 1
           vsync_front_porch : 20
       peripherals:
-      - name: ldo_mipi
-      - name: dsi_display
+      - ldo_name: ldo_mipi
+      - dsi_name: dsi_display
 
   # Touch Panel Configuration
   - name: lcd_touch
@@ -134,14 +137,14 @@ devices:
           mirror_x: true
           mirror_y: true
     peripherals:
-      - name: i2c_master
+      - i2c_name: i2c_master
         i2c_addr: [0xba, 0x28]
 
   - name: lcd_brightness
     type: ledc_ctrl
     version: default
     peripherals:
-      - name: ledc_backlight
+      - ledc_name: ledc_backlight
 
   - name: camera
     type: camera
@@ -153,6 +156,6 @@ devices:
         pwdn_io: -1
         dont_init_ldo: true  # Using periph_ldo to manager this peripheral
     peripherals:
-      - name: "i2c_master"
+      - i2c_name: "i2c_master"
         frequency: 100000
-      - name: ldo_mipi
+      - ldo_name: ldo_mipi

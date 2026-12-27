@@ -1,0 +1,1 @@
+{"schema_version":1,"id":"ipc_ui_test","display_name":"IPC UI Test","entry":"main.lua","commands":{"ping":{"apps":["ipc_peer_test"],"rules":[{"id":"ipc_test","principal":"ipc-test-native"}]}}}

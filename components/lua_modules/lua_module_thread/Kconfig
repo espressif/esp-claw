@@ -1,0 +1,7 @@
+menu "Lua thread measurements"
+    config CLAW_THREAD_IPC_BENCHMARK
+        bool "Include the on-device IPC benchmark helpers"
+        default n
+        help
+            Enable in measurement builds to compare resident tasks and Lua jobs.
+endmenu

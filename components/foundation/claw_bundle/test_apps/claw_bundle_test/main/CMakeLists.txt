@@ -1,0 +1,9 @@
+idf_component_register(
+    SRCS
+        "test_claw_bundle.c"
+    PRIV_REQUIRES
+        claw_bundle
+        claw_test_runner
+        unity
+    WHOLE_ARCHIVE
+)

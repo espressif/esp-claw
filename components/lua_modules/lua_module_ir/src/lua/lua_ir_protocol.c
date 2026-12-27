@@ -10,6 +10,7 @@
 
 #include "cJSON.h"
 #include "claw_paths.h"
+#include "claw_lua_module.h"
 #include "esp_log.h"
 #include "ir_builtin.h"
 #include "ir_protocol_json.h"
@@ -77,7 +78,9 @@ static protocol_sources_t *sources_create(void)
 
 static void registered_push(lua_State *L)
 {
-    if (lua_rawgetp(L, LUA_REGISTRYINDEX, &s_registered) == LUA_TTABLE) return;
+    if (lua_rawgetp(L, LUA_REGISTRYINDEX, &s_registered) == LUA_TTABLE) {
+        return;
+    }
     lua_pop(L, 1);
     lua_newtable(L);
     lua_pushvalue(L, -1);
@@ -98,14 +101,24 @@ static const ir_protocol_t *protocol_push(lua_State *L, const char *id, const ch
 {
     lua_ir_protocol_t *p = protocol_new(L);
     p->protocol = ir_builtin_find(id);
-    if (p->protocol) return p->protocol;
-    if (!ir_protocol_id_valid(id)) luaL_error(L, "%s: unknown protocol '%s'", context, id);
+    if (p->protocol) {
+        return p->protocol;
+    }
+    if (!ir_protocol_id_valid(id)) {
+        luaL_error(L, "%s: unknown protocol '%s'", context, id);
+    }
     protocol_sources_t *sources = sources_create();
-    if (!sources) luaL_error(L, "%s: out of memory", context);
+    if (!sources) {
+        luaL_error(L, "%s: out of memory", context);
+    }
     esp_err_t err = ir_protocol_open(sources->sources, sources->count, id, &p->owned);
     free(sources);
-    if (err == ESP_ERR_NOT_FOUND) luaL_error(L, "%s: unknown protocol '%s'", context, id);
-    if (err != ESP_OK) luaL_error(L, "%s: protocol '%s': %s", context, id, lua_ir_error_text(err));
+    if (err == ESP_ERR_NOT_FOUND) {
+        luaL_error(L, "%s: unknown protocol '%s'", context, id);
+    }
+    if (err != ESP_OK) {
+        luaL_error(L, "%s: protocol '%s': %s", context, id, lua_ir_error_text(err));
+    }
     p->protocol = p->owned;
     return p->protocol;
 }
@@ -113,7 +126,9 @@ static const ir_protocol_t *protocol_push(lua_State *L, const char *id, const ch
 static const ir_protocol_t *protocol_check(lua_State *L, int index)
 {
     const ir_protocol_t *protocol = ((lua_ir_protocol_t *)luaL_checkudata(L, index, LUA_IR_PROTOCOL_METATABLE))->protocol;
-    if (!protocol) luaL_error(L, "ir.protocol: protocol is closed");
+    if (!protocol) {
+        luaL_error(L, "ir.protocol: protocol is closed");
+    }
     return protocol;
 }
 
@@ -128,7 +143,9 @@ static int protocol_gc(lua_State *L)
 
 static void set_string(lua_State *L, const char *key, const char *value)
 {
-    if (!value) return;
+    if (!value) {
+        return;
+    }
     lua_pushstring(L, value);
     lua_setfield(L, -2, key);
 }
@@ -138,7 +155,9 @@ static void push_field_names(lua_State *L, uint32_t fields)
     lua_newtable(L);
     lua_Integer n = 0;
     for (unsigned i = 0; i < IR_FIELD_COUNT; ++i) {
-        if (!(fields & IR_FIELD_BIT(i))) continue;
+        if (!(fields & IR_FIELD_BIT(i))) {
+            continue;
+        }
         lua_pushstring(L, ir_field_info((ir_field_id_t)i)->name);
         lua_rawseti(L, -2, ++n);
     }
@@ -157,7 +176,9 @@ static void push_info(lua_State *L, const ir_protocol_t *p)
     lua_setfield(L, -2, "checked");
     push_field_names(L, ir_protocol_fields(p));
     lua_setfield(L, -2, "fields");
-    if (!p->meta) return;
+    if (!p->meta) {
+        return;
+    }
     set_string(L, "category", p->meta->category);
     set_string(L, "brand", p->meta->brand);
     set_string(L, "model", p->meta->model);
@@ -177,9 +198,13 @@ static bool filter_matches(lua_State *L, int filter, const char *key, const char
 static int append_protocol(lua_State *L)
 {
     const ir_protocol_t *p = lua_touserdata(L, 3);
-    if (lua_istable(L, 4) && lua_getfield(L, 4, p->id) != LUA_TNIL) return 0;
+    if (lua_istable(L, 4) && lua_getfield(L, 4, p->id) != LUA_TNIL) {
+        return 0;
+    }
     const ir_protocol_meta_t *meta = p->meta;
-    if (!lua_isnil(L, 2) && (!filter_matches(L, 2, "category", meta ? meta->category : NULL) || !filter_matches(L, 2, "brand", meta ? meta->brand : NULL))) return 0;
+    if (!lua_isnil(L, 2) && (!filter_matches(L, 2, "category", meta ? meta->category : NULL) || !filter_matches(L, 2, "brand", meta ? meta->brand : NULL))) {
+        return 0;
+    }
     push_info(L, p);
     lua_rawseti(L, 1, (lua_Integer)lua_rawlen(L, 1) + 1);
     return 0;
@@ -200,9 +225,13 @@ static bool append_protected(protocol_list_ctx_t *ctx, const ir_protocol_t *prot
             lua_pushnil(L);
         }
         ok = lua_pcall(L, 4, 0, 0) == LUA_OK;
-        if (!ok) lua_pop(L, 1);
+        if (!ok) {
+            lua_pop(L, 1);
+        }
     }
-    if (!ok) ctx->failed = true;
+    if (!ok) {
+        ctx->failed = true;
+    }
     return ok;
 }
 
@@ -215,26 +244,36 @@ static bool list_json(const ir_protocol_t *protocol, void *user_ctx)
 static int lua_ir_protocol_list(lua_State *L)
 {
     static const char *const options[] = {"category", "brand"};
-    if (!lua_isnoneornil(L, 1)) lua_ir_check_keys(L, 1, "ir.protocol.list", options, 2);
+    if (!lua_isnoneornil(L, 1)) {
+        lua_ir_check_keys(L, 1, "ir.protocol.list", options, 2);
+    }
     lua_settop(L, 1);
     lua_newtable(L);
     registered_push(L);
     protocol_list_ctx_t ctx = {.L = L, .list = 2, .filter = 1};
     size_t count;
     const ir_protocol_t *const *builtins = ir_builtin_protocols(&count);
-    for (size_t i = 0; i < count && !ctx.failed; ++i) append_protected(&ctx, builtins[i]);
+    for (size_t i = 0; i < count && !ctx.failed; ++i) {
+        append_protected(&ctx, builtins[i]);
+    }
     lua_Integer registered = (lua_Integer)lua_rawlen(L, 3);
     for (lua_Integer i = 1; i <= registered && !ctx.failed; ++i) {
         lua_rawgeti(L, 3, i);
         const ir_protocol_t *protocol = ((lua_ir_protocol_t *)lua_touserdata(L, -1))->protocol;
         lua_pop(L, 1);
-        if (protocol) append_protected(&ctx, protocol);
+        if (protocol) {
+            append_protected(&ctx, protocol);
+        }
     }
     ctx.hide = 3;
     protocol_sources_t *sources = ctx.failed ? NULL : sources_create();
     esp_err_t err = sources ? ir_protocol_list(sources->sources, sources->count, list_json, &ctx) : ESP_ERR_NO_MEM;
     free(sources);
-    if (ctx.failed || err != ESP_OK) return luaL_error(L, "ir.protocol.list: %s", lua_ir_error_text(ctx.failed ? ESP_ERR_NO_MEM : err));
+    sources = NULL;
+    claw_lua_runtime_check_interrupt(L);
+    if (ctx.failed || err != ESP_OK) {
+        return luaL_error(L, "ir.protocol.list: %s", lua_ir_error_text(ctx.failed ? ESP_ERR_NO_MEM : err));
+    }
     lua_settop(L, ctx.list);
     return 1;
 }
@@ -242,11 +281,15 @@ static int lua_ir_protocol_list(lua_State *L)
 static uint32_t read_hold_ms(lua_State *L, int index, const char *context)
 {
     static const char *const options[] = {"hold_ms"};
-    if (lua_isnoneornil(L, index)) return 0;
+    if (lua_isnoneornil(L, index)) {
+        return 0;
+    }
     lua_ir_check_keys(L, index, context, options, 1);
     lua_getfield(L, index, "hold_ms");
     int64_t hold_ms = lua_isnil(L, -1) ? 0 : lua_isinteger(L, -1) ? (int64_t)lua_tointeger(L, -1) : -1;
-    if (hold_ms < 0 || hold_ms > UINT32_MAX) luaL_error(L, "%s: hold_ms must be a non-negative integer", context);
+    if (hold_ms < 0 || hold_ms > UINT32_MAX) {
+        luaL_error(L, "%s: hold_ms must be a non-negative integer", context);
+    }
     lua_pop(L, 1);
     return (uint32_t)hold_ms;
 }
@@ -256,7 +299,9 @@ static int lua_ir_protocol_get(lua_State *L)
 {
     const char *id = luaL_checkstring(L, 1);
     registered_push(L);
-    if (lua_getfield(L, -1, id) == LUA_TUSERDATA) return 1;
+    if (lua_getfield(L, -1, id) == LUA_TUSERDATA) {
+        return 1;
+    }
     lua_pop(L, 2);
     protocol_push(L, id, "ir.protocol.get");
     return 1;
@@ -271,9 +316,13 @@ static cJSON *desc_fail(desc_ctx_t *ctx, const char *error)
 static bool desc_is_empty(lua_State *L, int index)
 {
     index = lua_absindex(L, index);
-    if (!lua_istable(L, index)) return false;
+    if (!lua_istable(L, index)) {
+        return false;
+    }
     lua_pushnil(L);
-    if (!lua_next(L, index)) return true;
+    if (!lua_next(L, index)) {
+        return true;
+    }
     lua_pop(L, 2);
     return false;
 }
@@ -302,13 +351,17 @@ static cJSON *desc_array(desc_ctx_t *ctx, int index, lua_Integer length, int dep
 {
     lua_State *L = ctx->L;
     cJSON *array = cJSON_CreateArray();
-    if (!array) return desc_fail(ctx, "out of memory");
+    if (!array) {
+        return desc_fail(ctx, "out of memory");
+    }
     for (lua_Integer i = 1; i <= length; ++i) {
         lua_rawgeti(L, index, i);
         cJSON *item = desc_value(ctx, -1, depth + 1);
         lua_pop(L, 1);
         if (!item || !cJSON_AddItemToArray(array, item)) {
-            if (item) ctx->error = "out of memory";
+            if (item) {
+                ctx->error = "out of memory";
+            }
             cJSON_Delete(item);
             cJSON_Delete(array);
             return NULL;
@@ -322,7 +375,9 @@ static cJSON *desc_object(desc_ctx_t *ctx, int index, int depth)
 {
     lua_State *L = ctx->L;
     cJSON *object = cJSON_CreateObject();
-    if (!object) return desc_fail(ctx, "out of memory");
+    if (!object) {
+        return desc_fail(ctx, "out of memory");
+    }
     lua_pushnil(L);
     while (lua_next(L, index)) {
         cJSON *item = NULL;
@@ -332,7 +387,9 @@ static cJSON *desc_object(desc_ctx_t *ctx, int index, int depth)
         } else if (!desc_is_empty(L, -1)) {
             item = desc_value(ctx, -1, depth + 1);
             ok = item && cJSON_AddItemToObject(object, lua_tostring(L, -2), item);
-            if (item && !ok) ctx->error = "out of memory";
+            if (item && !ok) {
+                ctx->error = "out of memory";
+            }
         }
         if (!ok) {
             cJSON_Delete(item);
@@ -364,7 +421,9 @@ static cJSON *desc_value(desc_ctx_t *ctx, int index, int depth)
         break;
     case LUA_TTABLE: {
         /* desc_object() holds a key/value pair plus desc_is_empty()'s pair on each level. */
-        if (depth >= LUA_IR_DESC_DEPTH_MAX || !lua_checkstack(L, 4)) return desc_fail(ctx, "tables nested too deep");
+        if (depth >= LUA_IR_DESC_DEPTH_MAX || !lua_checkstack(L, 4)) {
+            return desc_fail(ctx, "tables nested too deep");
+        }
         lua_Integer length = desc_sequence_length(L, index);
         return length ? desc_array(ctx, index, length, depth) : desc_object(ctx, index, depth);
     }
@@ -373,7 +432,7 @@ static cJSON *desc_value(desc_ctx_t *ctx, int index, int depth)
             item = cJSON_CreateNull();
             break;
         }
-        /* fall through */
+    /* fall through */
     default:
         ctx->type = lua_typename(L, type);
         return desc_fail(ctx, "unsupported value");
@@ -391,14 +450,24 @@ static int lua_ir_protocol_register_desc(lua_State *L)
     bool converted = root != NULL;
     esp_err_t err = converted ? ir_protocol_parse_object(root, &p->owned) : ESP_FAIL;
     cJSON_Delete(root);
-    if (!converted && ctx.type) return luaL_error(L, "ir.protocol.register: unsupported %s value", ctx.type);
-    if (!converted) return luaL_error(L, "ir.protocol.register: %s", ctx.error);
-    if (err != ESP_OK) return luaL_error(L, "ir.protocol.register: %s", lua_ir_error_text(err));
+    if (!converted && ctx.type) {
+        return luaL_error(L, "ir.protocol.register: unsupported %s value", ctx.type);
+    }
+    if (!converted) {
+        return luaL_error(L, "ir.protocol.register: %s", ctx.error);
+    }
+    if (err != ESP_OK) {
+        return luaL_error(L, "ir.protocol.register: %s", lua_ir_error_text(err));
+    }
     p->protocol = p->owned;
     const char *id = p->protocol->id;
-    if (ir_builtin_find(id)) return luaL_error(L, "ir.protocol.register: '%s' is a builtin protocol id", id);
+    if (ir_builtin_find(id)) {
+        return luaL_error(L, "ir.protocol.register: '%s' is a builtin protocol id", id);
+    }
     registered_push(L);
-    if (lua_getfield(L, -1, id) != LUA_TNIL) return luaL_error(L, "ir.protocol.register: '%s' is already registered", id);
+    if (lua_getfield(L, -1, id) != LUA_TNIL) {
+        return luaL_error(L, "ir.protocol.register: '%s' is already registered", id);
+    }
     lua_pop(L, 1);
     lua_pushvalue(L, 2);
     lua_setfield(L, 3, id);
@@ -420,11 +489,15 @@ static int protocol_encode(lua_State *L)
     ir_values_t values;
     lua_ir_values_read(L, 2, "protocol:encode", &values);
     uint32_t hold_ms = read_hold_ms(L, 3, "protocol:encode");
-    if ((ir_protocol_fields(protocol) & IR_FIELD_BIT(IR_FIELD_TOGGLE)) && !ir_values_has(&values, IR_FIELD_TOGGLE)) ir_values_set(&values, IR_FIELD_TOGGLE, 0);
+    if ((ir_protocol_fields(protocol) & IR_FIELD_BIT(IR_FIELD_TOGGLE)) && !ir_values_has(&values, IR_FIELD_TOGGLE)) {
+        ir_values_set(&values, IR_FIELD_TOGGLE, 0);
+    }
     uint32_t holds = ir_protocol_hold_count(protocol, &values, hold_ms);
     ir_frame_t *frame = lua_ir_frame_create(L, ir_protocol_max_pulses(protocol, holds));
     esp_err_t err = ir_protocol_encode(protocol, &values, holds, frame);
-    if (err != ESP_OK) return luaL_error(L, "protocol:encode: %s", lua_ir_error_text(err));
+    if (err != ESP_OK) {
+        return luaL_error(L, "protocol:encode: %s", lua_ir_error_text(err));
+    }
     return 1;
 }
 
@@ -441,7 +514,9 @@ static int protocol_check_values(lua_State *L)
 static lua_Integer read_offset(lua_State *L, int index)
 {
     static const char *const options[] = {"offset"};
-    if (lua_isnoneornil(L, index)) return 1;
+    if (lua_isnoneornil(L, index)) {
+        return 1;
+    }
     lua_ir_check_keys(L, index, "protocol:decode", options, 1);
     lua_getfield(L, index, "offset");
     lua_Integer offset = luaL_optinteger(L, -1, 1);
@@ -455,7 +530,9 @@ static int protocol_decode(lua_State *L)
     const ir_protocol_t *protocol = protocol_check(L, 1);
     const ir_frame_t *frame = lua_ir_frame_check(L, 2);
     lua_Integer offset = read_offset(L, 3);
-    if (offset < 1 || (size_t)offset > frame->count) return luaL_error(L, "protocol:decode: offset must be 1-%d", (int)frame->count);
+    if (offset < 1 || (size_t)offset > frame->count) {
+        return luaL_error(L, "protocol:decode: offset must be 1-%d", (int)frame->count);
+    }
     if (!(protocol->flags & IR_PROTOCOL_DECODE)) {
         lua_pushnil(L);
         lua_pushliteral(L, "not_decodable");
@@ -463,10 +540,14 @@ static int protocol_decode(lua_State *L)
     }
     ir_decode_result_t result;
     esp_err_t err = ir_protocol_decode(protocol, frame, (size_t)offset - 1, &result);
-    if (err == ESP_OK) err = ir_protocol_check(protocol, &result.values);
+    if (err == ESP_OK) {
+        err = ir_protocol_check(protocol, &result.values);
+    }
     if (err != ESP_OK) {
         const char *reason = lua_ir_reason(err);
-        if (!reason) return luaL_error(L, "protocol:decode: %s", lua_ir_error_text(err));
+        if (!reason) {
+            return luaL_error(L, "protocol:decode: %s", lua_ir_error_text(err));
+        }
         lua_pushnil(L);
         lua_pushstring(L, reason);
         return 2;
@@ -502,7 +583,9 @@ static void push_value_list(lua_State *L, ir_field_id_t id, uint32_t mask)
     lua_newtable(L);
     lua_Integer n = 0;
     for (int32_t v = 0; v < IR_FIELD_ENUM_MAX; ++v) {
-        if (!((mask >> v) & 1U)) continue;
+        if (!((mask >> v) & 1U)) {
+            continue;
+        }
         lua_ir_value_push(L, id, v);
         lua_rawseti(L, -2, ++n);
     }
@@ -532,7 +615,9 @@ static void push_field_caps(lua_State *L, const ir_protocol_t *protocol, ir_fiel
             set_value(L, "step", id, limit.step);
         }
     }
-    if (protocol->meta && ir_values_has(&protocol->meta->defaults, id)) set_value(L, "default", id, protocol->meta->defaults.value[id]);
+    if (protocol->meta && ir_values_has(&protocol->meta->defaults, id)) {
+        set_value(L, "default", id, protocol->meta->defaults.value[id]);
+    }
 }
 
 /* Function keys usable in mode: the codeset key limit, or every key name when the field is unlimited. */
@@ -555,15 +640,21 @@ static int protocol_capabilities(lua_State *L)
         ir_values_t context;
         lua_ir_check_keys(L, 2, "protocol:capabilities", options, 1);
         lua_ir_values_read(L, 2, "protocol:capabilities", &context);
-        if (ir_values_has(&context, IR_FIELD_MODE)) mode = context.value[IR_FIELD_MODE];
+        if (ir_values_has(&context, IR_FIELD_MODE)) {
+            mode = context.value[IR_FIELD_MODE];
+        }
     }
     uint32_t state_fields = ir_protocol_fields(protocol) & IR_FIELD_STATE_MASK;
     lua_createtable(L, 0, 2);
     lua_newtable(L);
     for (unsigned i = 0; i < IR_FIELD_COUNT; ++i) {
         ir_limit_t limit;
-        if (!(state_fields & IR_FIELD_BIT(i))) continue;
-        if (ir_protocol_get_limit(protocol, (ir_field_id_t)i, mode, &limit) && ir_limit_unused(&limit)) continue;
+        if (!(state_fields & IR_FIELD_BIT(i))) {
+            continue;
+        }
+        if (ir_protocol_get_limit(protocol, (ir_field_id_t)i, mode, &limit) && ir_limit_unused(&limit)) {
+            continue;
+        }
         push_field_caps(L, protocol, (ir_field_id_t)i, mode);
         lua_setfield(L, -2, ir_field_info((ir_field_id_t)i)->name);
     }

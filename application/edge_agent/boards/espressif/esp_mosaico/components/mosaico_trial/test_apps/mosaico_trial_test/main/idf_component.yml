@@ -1,0 +1,5 @@
+dependencies:
+  claw_utils:
+    path: ../../../../../../../../../../components/foundation/claw_utils
+  settings:
+    path: ../../../../../../../../../../components/foundation/settings
