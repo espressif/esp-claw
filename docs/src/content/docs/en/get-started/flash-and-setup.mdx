@@ -31,6 +31,10 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
    Click **Connect** to pick the serial port. The flasher detects the chip model automatically; select your vendor and board model.
 
+   <Aside type="caution" title="ESP-Mosaico">
+     Selecting `esp_mosaico` installs the bundled factory bootloader and Vibe Mode by default. This can replace newer versions on the device even without a full erase. [Back up your data](@lang/guides/upgrade-and-backup) before flashing.
+   </Aside>
+
    <Aside type="tip" title="Preserving existing settings">
      By default, the tool flashes partitions **without erasing the entire Flash**, so NVS settings are usually preserved across minor updates. Check full erase in advanced options for a clean reset, or read [Upgrade & Backup](@lang/guides/upgrade-and-backup) before partition layout changes.
    </Aside>

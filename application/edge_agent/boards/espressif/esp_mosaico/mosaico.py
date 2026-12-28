@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 # SPDX-FileCopyrightText: 2026 Espressif Systems (Shanghai) CO LTD
 # SPDX-License-Identifier: Apache-2.0
-"""Board-local Iris tools and release build wrapper. Standard builds use idf.py directly."""
+"""Board-local Vibe Mode packaging and Iris tools. Standard builds use idf.py directly."""
 from pathlib import Path
 import argparse
+import hashlib
 import json
 import os
 import shutil
@@ -29,12 +30,50 @@ def check_utils():
         raise SystemExit('Utils revision mismatch; expected ' + LOCK['commit'])
 
 
-def setup():
+def checkout_utils():
     if not UTILS.exists():
         UTILS.parent.mkdir(parents=True, exist_ok=True)
         subprocess.run(['git', 'clone', '--no-checkout', LOCK['url'], str(UTILS)], check=True)
         subprocess.run(['git', '-C', str(UTILS), 'checkout', '--detach', LOCK['commit']], check=True)
     check_utils()
+
+
+def prepare_recovery(argv):
+    parser = argparse.ArgumentParser(prog='mosaico.py prepare-recovery')
+    parser.add_argument('--output', type=Path, required=True)
+    parser.add_argument('--bootloader-offset', required=True)
+    parser.add_argument('--table-offset', required=True)
+    parser.add_argument('--vibe-offset', required=True)
+    parser.add_argument('--vibe-size', required=True)
+    args = parser.parse_args(argv)
+    checkout_utils()
+
+    # Read the pinned manifest, not a potentially modified working copy.
+    manifest = json.loads(subprocess.check_output(
+        ['git', '-C', str(UTILS), 'show', f"{LOCK['commit']}:firmware/recovery/manifest.json"]))
+    compat = manifest['compatibility']
+    if compat['chip_target'] != TARGET or compat['board_id'] != 'esp-mosaico' or compat['recovery_abi'] != 2:
+        raise SystemExit('Incompatible Mosaico recovery bundle')
+
+    # Claw supplies its own partition table and blank OTA data for normal boot.
+    boot_offset = int(args.bootloader_offset, 0)
+    images = (
+        ('bootloader', 'bootloader.bin', boot_offset, int(args.table_offset, 0) - boot_offset),
+        ('recovery', 'vibe-mode.bin', int(args.vibe_offset, 0), int(args.vibe_size, 0)),
+    )
+    args.output.mkdir(parents=True, exist_ok=True)
+    for key, filename, offset, capacity in images:
+        info = manifest['images'][key]
+        data = (UTILS / 'firmware/recovery' / filename).read_bytes()
+        if info['file'] != filename or int(info['offset'], 0) != offset or not 0 < len(data) <= capacity:
+            raise SystemExit(f'Incompatible Mosaico image layout: {filename}')
+        if len(data) != info['size'] or hashlib.sha256(data).hexdigest() != info['sha256']:
+            raise SystemExit(f'Mosaico image verification failed: {filename}')
+        (args.output / filename).write_bytes(data)
+
+
+def setup():
+    checkout_utils()
     if not HOST_PYTHON.exists():
         subprocess.run([sys.executable, '-m', 'venv', str(HOST_PYTHON.parent.parent)], check=True)
     subprocess.run([str(HOST_PYTHON), '-m', 'pip', 'install', '-r',
@@ -107,6 +146,9 @@ def build(argv):
 
 def main():
     args = sys.argv[1:]
+    if args and args[0] == 'prepare-recovery':
+        prepare_recovery(args[1:])
+        return 0
     if args == ['setup']:
         setup()
         return 0

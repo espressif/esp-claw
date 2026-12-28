@@ -136,6 +136,11 @@ build_application_edge_agent:
         EXAMPLE_TARGET: esp32s31
         EXAMPLE_BOARD_BRAND: "espressif"
 
+      - EXAMPLE_BOARD: esp_mosaico
+        EXAMPLE_TARGET: esp32s31
+        EXAMPLE_BOARD_BRAND: "espressif"
+        MOSAICO_INCLUDE_VIBE: "1"
+
       - EXAMPLE_BOARD: dfrobot_firebeetle_2_ESP32_P4_for_camera
         EXAMPLE_TARGET: esp32p4
         EXAMPLE_BOARD_BRAND: "dfrobot"

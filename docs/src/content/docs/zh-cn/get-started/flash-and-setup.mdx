@@ -31,6 +31,10 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
    点击页面上的「连接」选择串口，工具会自动探测芯片型号；随后选择你的厂商与开发板型号。
 
+   <Aside type="caution" title="ESP-Mosaico">
+     选择 `esp_mosaico` 后，默认烧录会同时写入固件包中的原厂引导程序和 Vibe Mode，即使未勾选整片擦除，也可能覆盖设备上更新的版本。烧录前请[备份数据](@lang/guides/upgrade-and-backup)。
+   </Aside>
+
    <Aside type="tip" title="保留既有配置">
      默认情况下工具会烧录全部分区但**不擦除整片 Flash**，小版本升级时 NVS 配置通常会保留。如需彻底恢复出厂状态，可在高级选项中勾选擦除整片 Flash；若涉及分区表变化，请先阅读 [固件升级、备份与迁移](@lang/guides/upgrade-and-backup)。
    </Aside>

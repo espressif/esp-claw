@@ -51,7 +51,8 @@ import { Aside, Steps } from '@astrojs/starlight/components';
 2. **烧录完整安装包**
 
    - **通用开发板**：使用在线烧录工具全量烧录新版本全部对应分区，或在本地编译后执行完整烧录命令。
-   - **ESP-Mosaico（ESP32-S31）**：v1.0/v1.1/v1.2 采用 `6.75 MiB` 应用分区、`3.25 MiB` SYSTEM 与 `4032 KiB` DATA。本地开发请先运行 `mosaico.py setup` 下载锁定版本的 `esp-mosaico-utils`，并使用包含新分区表与 DATA 初始镜像的完整包安装（保留 Vibe Mode 并通过 ESP-Iris 更新）。
+   - **ESP-Mosaico（ESP32-S31）**：官网完整包包含原厂引导程序和 Vibe Mode，本地默认构建则保留板上已有的兼容版本。两者均使用 `6.75 MiB` 应用分区和 `4 MiB` SYSTEM，ESP-Claw 应用不启用 Iris。
+     DATA 位于板载 NAND。未初始化的 NAND 需先通过 Vibe Mode 初始化；整片擦除 NOR Flash 不能代替此步骤。
 
 3. **恢复个人数据**
 
