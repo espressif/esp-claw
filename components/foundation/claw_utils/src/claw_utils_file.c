@@ -63,6 +63,14 @@ static esp_err_t restore_backup(const char *path, const char *backup_path)
 {
     struct stat st;
 
+    /* Skip write-path unlink/rename syscalls when no backup file exists. */
+    if (stat(backup_path, &st) != 0) {
+        if (errno == ENOENT) {
+            return ESP_OK;
+        }
+        ESP_LOGE(TAG, "Failed to stat %s errno=%d", backup_path, errno);
+        return ESP_FAIL;
+    }
     if (stat(path, &st) == 0) {
         /* The live file was committed; a leftover backup is stale. */
         if (remove_if_exists(backup_path) != 0) {
