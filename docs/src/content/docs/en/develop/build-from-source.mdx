@@ -81,6 +81,8 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 5. **Build and flash**
 
+   On ESP-Mosaico, standard `idf.py flash` skips the bootloader and Vibe Mode without checking the installed firmware. Verify that a [compatible base](@lang/guides/upgrade-and-backup) is installed first. Do not use `erase-flash`, `bootloader-flash` or a merged image.
+
    ```bash
    idf.py build
    idf.py flash monitor

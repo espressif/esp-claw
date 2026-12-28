@@ -81,6 +81,8 @@ import LinkToSource from '@/components/LinkToSource.astro';
 
 5. **编译与烧录**
 
+   ESP-Mosaico 的标准 `idf.py flash` 不写入引导程序和 Vibe Mode，也不检查板上已有的固件。请先确认已安装[兼容的基础固件](@lang/guides/upgrade-and-backup)，不要使用 `erase-flash`、`bootloader-flash` 或合并镜像。
+
    ```bash
    idf.py build
    idf.py flash monitor

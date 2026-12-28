@@ -142,8 +142,16 @@ static esp_err_t move_nand_data_aside(char *reset_dir)
 
 static esp_err_t ensure_nand_data_dir(void)
 {
+    struct stat st;
+    /* Check with read-only stat() first so existing volumes do not trigger write-path prewarm wait. */
+    if (stat(MOSAICO_NAND_DATA_PATH, &st) == 0) {
+        ESP_RETURN_ON_FALSE(S_ISDIR(st.st_mode), ESP_FAIL, TAG,
+                            "NAND DATA path %s is not a directory", MOSAICO_NAND_DATA_PATH);
+        return ESP_OK;
+    }
+    ESP_RETURN_ON_FALSE(errno == ENOENT, ESP_FAIL, TAG, "Failed to stat %s: %s",
+                        MOSAICO_NAND_DATA_PATH, strerror(errno));
     if (mkdir(MOSAICO_NAND_DATA_PATH, 0777) != 0) {
-        struct stat st;
         ESP_RETURN_ON_FALSE(errno == EEXIST && stat(MOSAICO_NAND_DATA_PATH, &st) == 0 && S_ISDIR(st.st_mode),
                             ESP_FAIL, TAG, "Open NAND DATA directory %s failed", MOSAICO_NAND_DATA_PATH);
     }

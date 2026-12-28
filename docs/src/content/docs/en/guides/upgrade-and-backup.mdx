@@ -51,7 +51,8 @@ When a release changes partition offsets or sizes (OTA slots, SYSTEM, or DATA), 
 2. **Flash the full installation bundle**
 
    - **Standard boards**: flash all partitions using the Online Flasher or full local build image.
-   - **ESP-Mosaico (ESP32-S31)**: v1.0/v1.1/v1.2 use a `6.75 MiB` app slot, `3.25 MiB` SYSTEM, and `4032 KiB` DATA. Run `mosaico.py setup` first to install the pinned `esp-mosaico-utils`, and install a full bundle containing the new partition table and initial DATA image (keeping Vibe Mode via ESP-Iris).
+   - **ESP-Mosaico (ESP32-S31)**: the full web package includes the factory bootloader and Vibe Mode. Default local builds retain compatible versions already on the board. Both use a `6.75 MiB` app slot and `4 MiB` SYSTEM, with Iris disabled in the ESP-Claw application.
+     DATA resides on onboard NAND. Use Vibe Mode to provision uninitialized NAND first. Erasing NOR flash does not provision NAND.
 
 3. **Restore user files**
 
