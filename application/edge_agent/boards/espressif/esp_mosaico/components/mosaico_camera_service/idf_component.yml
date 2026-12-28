@@ -10,11 +10,11 @@ dependencies:
   # first solver pass pulls registry esp_video and collides with the compat component.
   mosaico_module_camera:
     git: https://github.com/esp-mosaico/esp-mosaico-bsp.git
-    version: "aafebfd503b1701584b6e42fae396e9ff551f697"
+    version: "1179a0714eabce50a22ce8a396036ce1cf4ce4ea"
     path: components/mosaico_module_camera
     rules:
       - if: $CONFIG{ESP_BOARD_DEV_CAMERA_SUPPORT} == True
   mosaico_module_mgr:
     git: https://github.com/esp-mosaico/esp-mosaico-bsp.git
-    version: "aafebfd503b1701584b6e42fae396e9ff551f697"
+    version: "1179a0714eabce50a22ce8a396036ce1cf4ce4ea"
     path: components/mosaico_module_mgr
