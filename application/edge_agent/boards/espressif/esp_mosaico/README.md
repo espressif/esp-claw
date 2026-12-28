@@ -6,7 +6,7 @@ ESP-Mosaico is an **ESP32-S31** development board. The hardware revision is stor
 
 The default local `idf.py flash` requires an existing Recovery ABI 2 base. It updates only the partition table, OTA data, application and SYSTEM. Do not erase the chip, flash the generic bootloader or write a merged image from this build.
 
-Web releases set `MOSAICO_INCLUDE_VIBE=1` during configuration to include the factory bootloader and Vibe Mode pinned by `utils.lock.json`. Both builds use Claw's partition table and blank OTA data and leave Iris disabled in the application.
+Web releases set `MOSAICO_INCLUDE_VIBE=1` during configuration to include the latest compatible Vibe Mode and its factory bootloader. `utils.lock.json` pins only the tools revision, not the firmware version. Both builds use Claw's partition table and blank OTA data and leave Iris disabled in the application.
 
 Standard firmware build (no `.deps` setup or untrusted extension flags required):
 

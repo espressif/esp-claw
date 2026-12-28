@@ -4,7 +4,6 @@
 """Board-local Vibe Mode packaging and Iris tools. Standard builds use idf.py directly."""
 from pathlib import Path
 import argparse
-import hashlib
 import json
 import os
 import shutil
@@ -48,12 +47,15 @@ def prepare_recovery(argv):
     args = parser.parse_args(argv)
     checkout_utils()
 
-    # Read the pinned manifest, not a potentially modified working copy.
-    manifest = json.loads(subprocess.check_output(
-        ['git', '-C', str(UTILS), 'show', f"{LOCK['commit']}:firmware/recovery/manifest.json"]))
-    compat = manifest['compatibility']
-    if compat['chip_target'] != TARGET or compat['board_id'] != 'esp-mosaico' or compat['recovery_abi'] != 2:
-        raise SystemExit('Incompatible Mosaico recovery bundle')
+    # Let utils select and verify the latest compatible recovery bundle.
+    sys.path.insert(0, str(UTILS / 'mosaico-tools/tools'))
+    from mosaico_cli.errors import MosaicoError
+    from mosaico_cli.recovery_feed import resolve_reviewed_bundle
+
+    try:
+        bundle_dir, manifest = resolve_reviewed_bundle(TARGET)
+    except MosaicoError as error:
+        raise SystemExit(f'Cannot resolve Mosaico recovery bundle: {error}') from error
 
     # Claw supplies its own partition table and blank OTA data for normal boot.
     boot_offset = int(args.bootloader_offset, 0)
@@ -64,11 +66,9 @@ def prepare_recovery(argv):
     args.output.mkdir(parents=True, exist_ok=True)
     for key, filename, offset, capacity in images:
         info = manifest['images'][key]
-        data = (UTILS / 'firmware/recovery' / filename).read_bytes()
+        data = (bundle_dir / filename).read_bytes()
         if info['file'] != filename or int(info['offset'], 0) != offset or not 0 < len(data) <= capacity:
             raise SystemExit(f'Incompatible Mosaico image layout: {filename}')
-        if len(data) != info['size'] or hashlib.sha256(data).hexdigest() != info['sha256']:
-            raise SystemExit(f'Mosaico image verification failed: {filename}')
         (args.output / filename).write_bytes(data)
 
 
