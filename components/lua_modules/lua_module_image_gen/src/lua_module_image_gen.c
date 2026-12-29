@@ -664,7 +664,7 @@ static int start_task_userdata(lua_State *L, bool *out_started)
         .stack_size = IMAGE_GEN_WORKER_STACK_BYTES,
         .priority = IMAGE_GEN_WORKER_PRIORITY,
         .core_id = tskNO_AFFINITY,
-        .stack_policy = CLAW_TASK_STACK_INTERNAL_ONLY, /* Writes FATFS on SPI flash */
+        .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM, /* Flash FATFS writes are protected by XIP/auto-suspend/dispatcher */
     };
     if (claw_task_create(&task_cfg, image_gen_worker, task, NULL) != pdPASS) {
         lua_pop(L, 1);

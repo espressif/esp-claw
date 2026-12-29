@@ -27,6 +27,10 @@
 #include "freertos/FreeRTOS.h"
 #include "freertos/task.h"
 #include "app_config.h"
+#if CONFIG_APP_FLASH_DISPATCHER
+#include "esp_flash_dispatcher.h"
+#include "esp_private/esp_sys_event_app_init.h"
+#endif
 
 #define APP_ENABLE_MEM_LOG        (0)
 #define APP_STOP_TIMEOUT_MS       15000
@@ -340,6 +344,23 @@ static void memory_monitor_task(void *arg)
 
         ESP_LOGI(TAG, "=====================================================\n");
     }
+}
+#endif
+
+#if CONFIG_APP_FLASH_DISPATCHER
+// Register before board pre-app handlers (e.g. mosaico_iris_start at 250) so all
+// PSRAM-stacked tasks are protected when XIP from PSRAM and auto-suspend are off.
+ESP_PRE_APP_MAIN_HANDLER_REGISTER(app_flash_dispatcher_pre_init, 220)
+{
+    (void)user_arg;
+    (void)ctx;
+    const esp_flash_dispatcher_config_t flash_dispatcher_cfg = {
+        .task_stack_size = CONFIG_APP_FLASH_DISPATCHER_STACK_SIZE,
+        .task_priority = 10,
+        .task_core_id = tskNO_AFFINITY,
+        .queue_size = 1,
+    };
+    return esp_flash_dispatcher_init(&flash_dispatcher_cfg);
 }
 #endif
 

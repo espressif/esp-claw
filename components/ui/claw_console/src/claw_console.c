@@ -322,7 +322,7 @@ esp_err_t claw_console_start(claw_console_handle_t h)
         .stack_size = CONSOLE_STACK_BYTES,
         .priority = CONSOLE_TASK_PRIORITY,
         .core_id = tskNO_AFFINITY,
-        .stack_policy = CLAW_TASK_STACK_INTERNAL_ONLY,
+        .stack_policy = CLAW_TASK_STACK_PREFER_PSRAM,
     };
     if (claw_task_create(&task, worker, h, NULL) != pdPASS) {
         atomic_store(&h->running, false);

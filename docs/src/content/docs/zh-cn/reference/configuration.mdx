@@ -117,6 +117,7 @@ curl -H 'Content-Type: application/json' -d '{"theme_id":"reef","_revisions":{"s
 | `SYSTEM_UI_SCENE_SUPPORT` | 控制动态角色与场景主题包编译（依赖 PSRAM、RGB565/RGB565A8 渲染与 `!SYSTEM_UI_MONOCHROME`） |
 | `SYSTEM_UI_DEFAULT_THEME_ID` | 编译期默认场景桌面主题 ID（依赖 `SYSTEM_UI_SCENE_SUPPORT`，默认 `"classic"`，CMake 配置期正则校验） |
 | `APP_ENABLE_CLI`、`APP_EVENT_ROUTER`、`APP_SCHEDULER`、`APP_TIME_SYNC`、`APP_MCP_SERVER` | 控制串口控制台、Event Router、调度器、时间同步与 MCP 服务编译 |
+| `APP_FLASH_DISPATCHER`、`APP_FLASH_DISPATCHER_STACK_SIZE` | 代理 PSRAM 栈任务的 SPI Flash/mmap 调用（在启用 PSRAM 与外部任务栈且未开启 XIP 或 Flash 自动挂起时默认启用，内部 RAM 栈默认 `2048` B） |
 | `APP_MCP_DEVELOPMENT`、`APP_MCP_STACK_PSRAM` | 启用局域网 MCP 远程开发工具；将 12 KiB MCP HTTP 栈置于 PSRAM |
 | `APP_LUA_MODULE_*`、`APP_LUA_DRIVER_*` | 选择编入固件的 Lua 模块与硬件外设驱动 |
 | `APP_LUA_EXEC_YIELD_MS` | `lua_exec` 自动转后台前的默认前台等待时间（毫秒，默认 `10000`；`0` 表示禁用自动转后台） |
