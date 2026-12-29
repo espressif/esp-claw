@@ -34,6 +34,8 @@ application/edge_agent/boards/<vendor>/<board_name>/
 
    ESP-Claw requires at least **8 MB Flash and 8 MB PSRAM**. Set Flash/PSRAM options and the matching partition table (such as `partitions_8MB.csv` or `partitions_16MB.csv`) in `sdkconfig.defaults.board`.
 
+   PSRAM XIP (`CONFIG_SPIRAM_XIP_FROM_PSRAM`) and Flash auto-suspend (`CONFIG_SPI_FLASH_AUTO_SUSPEND`) are disabled by default; `CONFIG_APP_FLASH_DISPATCHER` proxies SPI Flash, NVS, and FATFS calls from PSRAM-stacked tasks to save about 4 MiB of PSRAM. Set `CONFIG_SPIRAM_XIP_FROM_PSRAM=y` in `sdkconfig.defaults.board` only for boards with RGB or MIPI-DSI displays that cannot tolerate cache stalls.
+
 3. **Add a board `fatfs_image/` overlay (optional)**
 
    If your board needs custom default Skills, scripts, or assets, place them under `fatfs_image/` in the board directory. During build, `application/edge_agent/CMakeLists.txt` copies the base `fatfs_image/system/` first and then overlays the selected board's `fatfs_image/` by relative path onto the read-only **SYSTEM** image (hidden folders are ignored).

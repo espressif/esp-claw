@@ -34,6 +34,8 @@ application/edge_agent/boards/<vendor>/<board_name>/
 
    ESP-Claw 至少需要 **8 MB Flash 与 8 MB PSRAM**。在 `sdkconfig.defaults.board` 中配置芯片 Flash 大小、PSRAM 参数与对应的分区表（例如 `partitions_8MB.csv` 或 `partitions_16MB.csv`）。
 
+   默认不开启 PSRAM XIP（`CONFIG_SPIRAM_XIP_FROM_PSRAM`）与 Flash 自动挂起（`CONFIG_SPI_FLASH_AUTO_SUSPEND`），由 `CONFIG_APP_FLASH_DISPATCHER` 在启用 PSRAM 外部任务栈时自动代理 SPI Flash、NVS 与 FATFS 访问，以节省约 4 MiB PSRAM。仅当开发板使用 RGB 或 MIPI-DSI 等对缓存暂停敏感的显示屏时，才在 `sdkconfig.defaults.board` 中显式设置 `CONFIG_SPIRAM_XIP_FROM_PSRAM=y`。
+
 3. **添加板级 `fatfs_image/` 覆盖（可选）**
 
    如果某块板子需要定制默认 Skill、内置脚本或静态资源，可在板级目录下放置 `fatfs_image/`。构建时，`application/edge_agent/CMakeLists.txt` 会先拷贝基础 `fatfs_image/system/`，再用选中开发板的 `fatfs_image/` 按相对路径覆盖到只读 **SYSTEM** 暂存目录（注意：板级 `fatfs_image/` 仅针对 SYSTEM 分区，不直接写入可写 DATA；隐藏目录会被忽略）。

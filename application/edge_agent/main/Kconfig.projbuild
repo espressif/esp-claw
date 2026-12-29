@@ -7,6 +7,24 @@ menu "App Config"
             Start the serial console REPL. When disabled, the application does not
             start the serial CLI.
 
+    config APP_FLASH_DISPATCHER
+        bool "Proxy SPI Flash operations via an internal-RAM worker task"
+        default y if SPIRAM && FREERTOS_TASK_CREATE_ALLOW_EXT_MEM && !SPIRAM_XIP_FROM_PSRAM && !(SPIRAM_FETCH_INSTRUCTIONS && SPIRAM_RODATA) && !SPI_FLASH_AUTO_SUSPEND
+        default n
+        help
+            Intercept SPI Flash and mmap calls from tasks with PSRAM stacks and
+            execute them on a dedicated internal-RAM worker task so cache-disable
+            operations (NVS, Flash FATFS, partitions) do not crash when XIP from
+            PSRAM is disabled.
+
+    config APP_FLASH_DISPATCHER_STACK_SIZE
+        int "Flash dispatcher worker task stack size (bytes)"
+        depends on APP_FLASH_DISPATCHER
+        range 2048 8192
+        default 2048
+        help
+            Internal RAM stack size allocated for the esp_flash_dispatcher worker task.
+
     config APP_AGENT_EVENT_LOG
         bool "Log Agent lifecycle and tool execution markers"
         default n
@@ -79,12 +97,13 @@ menu "App Config"
         config APP_MCP_STACK_PSRAM
             bool "Place MCP HTTP task stack in PSRAM"
             depends on APP_MCP_SERVER && SPIRAM
-            depends on FREERTOS_TASK_CREATE_ALLOW_EXT_MEM && SPI_FLASH_AUTO_SUSPEND
+            depends on FREERTOS_TASK_CREATE_ALLOW_EXT_MEM && (SPI_FLASH_AUTO_SUSPEND || SPIRAM_XIP_FROM_PSRAM || APP_FLASH_DISPATCHER)
             default y
             help
                 Allocate the 12 KiB HTTP task stack in PSRAM. Task control blocks
-                and synchronization stay internal. Requires flash auto-suspend
-                because uploads and query VMs can access flash from this task.
+                and synchronization stay internal. Requires flash auto-suspend, XIP
+                from PSRAM, or APP_FLASH_DISPATCHER because uploads and query VMs
+                can access flash from this task.
                 Listener startup fails if the PSRAM allocation cannot be met.
 
         config APP_MCP_DEVELOPMENT

@@ -38,6 +38,10 @@ dependencies:
     path: ../../../components/network/captive_dns
   espressif/ramfs:
     version: ^0.1
+  espressif/esp_flash_dispatcher:
+    version: ^1.0.4
+    rules:
+    - if: $CONFIG{APP_FLASH_DISPATCHER} == True
   claw_utils:
     path: ../../../components/foundation/claw_utils
   system_ui:
