@@ -84,6 +84,7 @@ local SOUND_GAIN = 0.9
 local SFX_FLAP_HZ, SFX_FLAP_MS = 920, 90
 local SFX_SCORE_HZ, SFX_SCORE_MS = 1320, 100
 local SFX_CRASH_HZ, SFX_CRASH_MS = 180, 350
+local SAVE_BEST_DELAY_MS = SFX_CRASH_MS + 150
 
 if OUTPUT_SAMPLE_RATE <= 8000 then
     SFX_FLAP_HZ = 660
@@ -137,10 +138,10 @@ local button_last_pressed = false
 local sfx_player = nil
 local sfx_ids = {flap = 1, score = 2, crash = 3, ready = 4}
 
-local function load_sfx(player, kind, frequency, duration_ms)
+local function load_sfx(player, kind, frequency, duration_ms, wave)
     local bytes = math.floor(OUTPUT_SAMPLE_RATE * duration_ms / 1000) * 2
     local pcm <close> = assert(ipc.buffer(bytes))
-    audio.pcm.tone(pcm, bytes, {sample_rate = OUTPUT_SAMPLE_RATE, freq_hz = frequency, gain = 0.6})
+    audio.pcm.tone(pcm, bytes, {sample_rate = OUTPUT_SAMPLE_RATE, freq_hz = frequency, gain = 0.6, wave = wave})
     audio.pcm.gain(pcm, bytes, 0.85, 0.0)
     assert(player:load(sfx_ids[kind], pcm, bytes))
 end
@@ -211,6 +212,7 @@ local ctx
 local screen_created = true
 
 local function cleanup()
+    pcall(save_best)
     if button_handle then
         pcall(button_handle.close, button_handle)
         button_handle = nil
@@ -284,6 +286,7 @@ local crash_flash_ms = 0
 local shake_ms = 0
 local score_pop_ms = 0
 local crashed_at_ms = 0
+local crash_save_done = false
 local pipes = {}
 local cloud_offsets = {}
 local particles = {}
@@ -342,6 +345,7 @@ local function reset_round(next_state)
     crash_flash_ms = 0
     shake_ms = 0
     score_pop_ms = 0
+    crash_save_done = false
     last_gap_top = nil
     particles = {}
     pipes = { new_pipe(state == "title" and width - PIPE_WIDTH - 18 or width + 84) }
@@ -760,6 +764,7 @@ local function set_crashed()
     crash_flash_ms = 180
     shake_ms = 220
     crashed_at_ms = time.millis()
+    crash_save_done = false
     add_particles(10, true)
     request_sfx("crash")
     state = "crashed"
@@ -879,7 +884,8 @@ local function init_audio()
         sfx_player = assert(audio.sampler({sample_rate = OUTPUT_SAMPLE_RATE, gain = SOUND_GAIN}))
         load_sfx(sfx_player, "flap", SFX_FLAP_HZ, SFX_FLAP_MS)
         load_sfx(sfx_player, "score", SFX_SCORE_HZ, SFX_SCORE_MS)
-        load_sfx(sfx_player, "crash", SFX_CRASH_HZ, SFX_CRASH_MS)
+        -- Use a square wave so odd harmonics stay audible on small speakers at 180 Hz.
+        load_sfx(sfx_player, "crash", SFX_CRASH_HZ, SFX_CRASH_MS, "square")
         load_sfx(sfx_player, "ready", 660, 120)
         assert(sfx_player:start())
     end)
@@ -960,8 +966,11 @@ local run_ok, run_err = xpcall(function()
 
         update_particles(df)
         render()
-        -- Keep synchronous storage out of gameplay and the open display frame.
-        if was_playing and state == "crashed" then save_best() end
+        -- Keep synchronous storage out of gameplay, the open display frame, and the active crash sound.
+        if state == "crashed" and not crash_save_done and best_score > saved_best and (time.millis() - crashed_at_ms) >= SAVE_BEST_DELAY_MS then
+            crash_save_done = true
+            save_best()
+        end
         frame_count = frame_count + 1
         local rest = FRAME_MS - (time.millis() - frame_started)
         -- Let idle and lower-priority work run even when rendering misses its frame budget.

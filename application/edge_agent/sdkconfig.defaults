@@ -92,6 +92,9 @@ CONFIG_BT_CTRL_BLE_SCAN_DUPL=n
 # See https://github.com/espressif/esp-claw/issues/101
 CONFIG_HTTP_REUSE_ENABLE=n
 
+# Keep I2S state in internal RAM and its DMA ISR in IRAM when flash disables cache (XIP off).
+CONFIG_I2S_ISR_IRAM_SAFE=y
+
 # Audio Decoder Configuration
 CONFIG_AUDIO_SIMPLE_PLAYER_RESAMPLE_DEST_RATE=16000
 CONFIG_AUDIO_DECODER_AAC_SUPPORT=y
