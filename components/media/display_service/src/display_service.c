@@ -941,6 +941,7 @@ esp_err_t display_service_start(const display_service_config_t *config)
 
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
     ESP_GOTO_ON_ERROR(display_service_raw_te_create(CONFIG_DISPLAY_SERVICE_TE_GPIO, s_display.info.height,
+                                                    ((size_t)s_display.info.width * s_display.info.bits_per_pixel + 7) / 8,
                                                     &s_display.raw_te),
                       fail, TAG, "init RAW TE sync failed");
 #endif
@@ -1710,9 +1711,10 @@ static esp_err_t display_service_dummy_draw_blit_staged_locked(int x_start, int 
             }
         }
 #if DISPLAY_SERVICE_RAW_TE_ENABLED
-        if (s_display.raw_te != NULL) {
-            ESP_RETURN_ON_ERROR(display_service_raw_te_wait(s_display.raw_te, y_start + row,
-                                                            y_start + row + rows, row_bytes * (size_t)rows),
+        if (row == 0 && s_display.raw_te != NULL) {
+            /* Wait once with the first strip already staged so the whole rectangle streams without mid-scan stalls. */
+            ESP_RETURN_ON_ERROR(display_service_raw_te_wait(s_display.raw_te, y_start, y_end,
+                                                            row_bytes * (size_t)height),
                                 TAG, "RAW transfer missed scan window");
         }
 #endif
