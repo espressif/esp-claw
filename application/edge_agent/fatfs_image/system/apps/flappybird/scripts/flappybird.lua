@@ -286,6 +286,7 @@ local crash_flash_ms = 0
 local shake_ms = 0
 local score_pop_ms = 0
 local crashed_at_ms = 0
+local crash_save_done = false
 local pipes = {}
 local cloud_offsets = {}
 local particles = {}
@@ -344,6 +345,7 @@ local function reset_round(next_state)
     crash_flash_ms = 0
     shake_ms = 0
     score_pop_ms = 0
+    crash_save_done = false
     last_gap_top = nil
     particles = {}
     pipes = { new_pipe(state == "title" and width - PIPE_WIDTH - 18 or width + 84) }
@@ -762,6 +764,7 @@ local function set_crashed()
     crash_flash_ms = 180
     shake_ms = 220
     crashed_at_ms = time.millis()
+    crash_save_done = false
     add_particles(10, true)
     request_sfx("crash")
     state = "crashed"
@@ -964,7 +967,8 @@ local run_ok, run_err = xpcall(function()
         update_particles(df)
         render()
         -- Keep synchronous storage out of gameplay, the open display frame, and the active crash sound.
-        if state == "crashed" and best_score > saved_best and (time.millis() - crashed_at_ms) >= SAVE_BEST_DELAY_MS then
+        if state == "crashed" and not crash_save_done and best_score > saved_best and (time.millis() - crashed_at_ms) >= SAVE_BEST_DELAY_MS then
+            crash_save_done = true
             save_best()
         end
         frame_count = frame_count + 1
