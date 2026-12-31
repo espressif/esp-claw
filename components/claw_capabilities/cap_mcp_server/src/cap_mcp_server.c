@@ -28,6 +28,7 @@ static const char *TAG = "cap_mcp_srv";
 
 static esp_mcp_t *s_mcp;
 static esp_mcp_mgr_handle_t s_mgr;
+static bool s_direct;
 
 static esp_err_t cap_mcp_server_register_tool(const cap_mcp_server_tool_def_t *tool_def)
 {
@@ -188,6 +189,53 @@ esp_err_t cap_mcp_server_start(void)
     return ESP_OK;
 }
 
+esp_err_t cap_mcp_server_start_direct(void)
+{
+    mcp_mdns_config_t info = {0};
+    esp_err_t err;
+
+    err = mcp_mdns_get_config(&info);
+    if (err != ESP_OK) {
+        return err;
+    }
+    if (info.started) {
+        ESP_LOGW(TAG, "MCP server already running");
+        return ESP_OK;
+    }
+    ESP_RETURN_ON_FALSE(s_mcp != NULL, ESP_ERR_INVALID_STATE, TAG, "MCP server not initialized");
+
+    /* Keep the device `<hostname>.local` resolvable, but do not advertise an
+     * `_mcp._tcp` service because no local HTTP listener is started. */
+    ESP_RETURN_ON_ERROR(mcp_mdns_init(info.hostname, info.instance_name), TAG, "Failed to initialize mDNS hostname");
+
+    s_direct = true;
+    mcp_mdns_set_started(true);
+    ESP_LOGI(TAG, "MCP direct mode ready (no local HTTP); mDNS hostname only: %s.local", info.hostname);
+    return ESP_OK;
+}
+
+esp_err_t cap_mcp_server_handle_request(const uint8_t *inbuf, uint16_t inlen,
+                                        uint8_t **outbuf, uint16_t *outlen)
+{
+    ESP_RETURN_ON_FALSE(s_mcp != NULL, ESP_ERR_INVALID_STATE, TAG, "MCP server not initialized");
+    ESP_RETURN_ON_FALSE(inbuf && inlen > 0 && outbuf && outlen,
+                        ESP_ERR_INVALID_ARG, TAG, "Invalid direct request arguments");
+
+    *outbuf = NULL;
+    *outlen = 0;
+    ESP_RETURN_ON_ERROR(esp_mcp_set_request_context(s_mcp, NULL, "cloud_tunnel", true),
+                        TAG, "Failed to set request context");
+    return esp_mcp_handle_message(s_mcp, inbuf, inlen, outbuf, outlen);
+}
+
+esp_err_t cap_mcp_server_free_response(uint8_t *outbuf)
+{
+    if (!s_mcp) {
+        return ESP_ERR_INVALID_STATE;
+    }
+    return esp_mcp_free_response(s_mcp, outbuf);
+}
+
 esp_err_t cap_mcp_server_stop(void)
 {
     mcp_mdns_config_t info = {0};
@@ -200,6 +248,12 @@ esp_err_t cap_mcp_server_stop(void)
     }
 
     if (!info.started) {
+        return ESP_OK;
+    }
+
+    if (s_direct) {
+        s_direct = false;
+        mcp_mdns_set_started(false);
         return ESP_OK;
     }
 

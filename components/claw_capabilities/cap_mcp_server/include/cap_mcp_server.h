@@ -79,6 +79,36 @@ esp_err_t cap_mcp_server_set_xiaozhi_compatibility(bool enabled);
 esp_err_t cap_mcp_server_start(void);
 
 /**
+ * @brief Start the MCP engine in direct mode (no local HTTP listener).
+ *
+ * Initializes the mDNS hostname only (no `_mcp._tcp` service) so the device
+ * stays discoverable by `<hostname>.local`, and allows tunnel requests to call
+ * `cap_mcp_server_handle_request()` directly.
+ *
+ * @return ESP_OK on success, ESP_ERR_INVALID_STATE if not initialized, or an
+ *         error from mDNS initialization.
+ */
+esp_err_t cap_mcp_server_start_direct(void);
+
+/**
+ * @brief Handle one MCP JSON-RPC message directly, without HTTP.
+ *
+ * @param inbuf  Request body.
+ * @param inlen  Request body length.
+ * @param outbuf Engine-allocated response buffer; free with
+ *               `cap_mcp_server_free_response()`.
+ * @param outlen Response length.
+ * @return ESP_OK on success, or an engine error.
+ */
+esp_err_t cap_mcp_server_handle_request(const uint8_t *inbuf, uint16_t inlen,
+                                        uint8_t **outbuf, uint16_t *outlen);
+
+/**
+ * @brief Free a response buffer returned by `cap_mcp_server_handle_request()`.
+ */
+esp_err_t cap_mcp_server_free_response(uint8_t *outbuf);
+
+/**
  * @brief Stop the MCP server.
  *
  * Removes the mDNS service, stops and deinitializes the MCP manager, and marks
